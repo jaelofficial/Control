@@ -39,11 +39,12 @@ function updateZoom() {
 
 function connectSocket() {
   const scheme = location.protocol === "https:" ? "wss:" : "ws:";
-  socket = new WebSocket(`${scheme}//${location.host}/ws/remote?token=${encodeURIComponent(token)}`);
+  socket = new WebSocket(`${scheme}//${location.host}/ws/remote`);
   socket.binaryType = "blob";
 
   socket.addEventListener("open", () => {
-    $("stream-status").textContent = "Starting screen stream…";
+    $("stream-status").textContent = "Authenticating…";
+    socket.send(JSON.stringify({type:"auth", token}));
   });
 
   socket.addEventListener("message", async (event) => {

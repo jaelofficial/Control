@@ -57,9 +57,12 @@ def screen_size() -> tuple[int, int]:
     return int(width), int(height)
 
 
-def capture_jpeg() -> bytes:
+def capture_jpeg(monitor_index: int = 0) -> bytes:
     with mss.mss() as capture:
-        monitor = capture.monitors[1]
+        monitors = capture.monitors[1:]
+        if monitor_index < 0 or monitor_index >= len(monitors):
+            raise ValueError("Display is no longer available")
+        monitor = monitors[monitor_index]
         shot = capture.grab(monitor)
         image = Image.frombytes("RGB", shot.size, shot.rgb)
         image.thumbnail((1920, 1200), Image.Resampling.LANCZOS)
@@ -69,9 +72,14 @@ def capture_jpeg() -> bytes:
 
 
 def perform_mouse(command: dict) -> None:
-    width, height = screen_size()
-    x = min(width - 1, max(0, int(float(command.get("x", 0.5)) * width)))
-    y = min(height - 1, max(0, int(float(command.get("y", 0.5)) * height)))
+    monitor_index = int(command.get("monitor", 0))
+    with mss.mss() as capture:
+        monitors = capture.monitors[1:]
+        if monitor_index < 0 or monitor_index >= len(monitors):
+            raise ValueError("Display is no longer available")
+        monitor = monitors[monitor_index]
+    x = monitor["left"] + min(monitor["width"] - 1, max(0, int(float(command.get("x", 0.5)) * monitor["width"])))
+    y = monitor["top"] + min(monitor["height"] - 1, max(0, int(float(command.get("y", 0.5)) * monitor["height"])))
     action = command.get("action")
     if action == "move":
         pyautogui.moveTo(x, y, duration=0)
@@ -115,10 +123,20 @@ def home():
     return FileResponse(WEB_DIR / "index.html")
 
 
+def monitor_info() -> list[dict]:
+    with mss.mss() as capture:
+        return [
+            {"id": index, "width": int(monitor["width"]), "height": int(monitor["height"]),
+             "left": int(monitor["left"]), "top": int(monitor["top"])}
+            for index, monitor in enumerate(capture.monitors[1:])
+        ]
+
+
 @app.get("/api/status")
 def status():
     width, height = screen_size()
-    return {"online": True, "platform": sys.platform, "screen": {"width": width, "height": height}}
+    return {"online": True, "platform": sys.platform, "screen": {"width": width, "height": height},
+            "monitors": monitor_info()}
 
 
 @app.get("/api/screen", dependencies=[Depends(require_token)])
@@ -139,26 +157,31 @@ async def remote_socket(websocket: WebSocket):
         return
 
     width, height = screen_size()
-    await websocket.send_text(json.dumps({"type": "ready", "width": width, "height": height, "fps_target": 10}))
+    monitors = monitor_info()
+    await websocket.send_text(json.dumps({"type": "ready", "width": width, "height": height,
+                                          "monitors": monitors, "fps_target": 10}))
 
     async def stream_screen():
         loop = asyncio.get_running_loop()
         while True:
             started = loop.time()
-            frame = await asyncio.to_thread(capture_jpeg)
-            await websocket.send_bytes(frame)
-            # MSS captures the desktop image without the hardware mouse cursor, so
-            # send its position separately for the phone-side pointer overlay.
-            with mss.mss() as capture:
-                monitor = capture.monitors[1]
-                cursor_x, cursor_y = pyautogui.position()
-                normalized_x = (cursor_x - monitor["left"]) / max(1, monitor["width"])
-                normalized_y = (cursor_y - monitor["top"]) / max(1, monitor["height"])
-            await websocket.send_text(json.dumps({
-                "type": "cursor",
-                "x": max(0.0, min(1.0, normalized_x)),
-                "y": max(0.0, min(1.0, normalized_y)),
-            }))
+            monitors_now = monitor_info()
+            cursor_x, cursor_y = pyautogui.position()
+            for monitor in monitors_now:
+                index = monitor["id"]
+                frame = await asyncio.to_thread(capture_jpeg, index)
+                await websocket.send_text(json.dumps({"type": "frame", "monitor": index}))
+                await websocket.send_bytes(frame)
+                inside = (monitor["left"] <= cursor_x < monitor["left"] + monitor["width"] and
+                          monitor["top"] <= cursor_y < monitor["top"] + monitor["height"])
+                if inside:
+                    normalized_x = (cursor_x - monitor["left"]) / max(1, monitor["width"])
+                    normalized_y = (cursor_y - monitor["top"]) / max(1, monitor["height"])
+                    await websocket.send_text(json.dumps({
+                        "type": "cursor", "monitor": index,
+                        "x": max(0.0, min(1.0, normalized_x)),
+                        "y": max(0.0, min(1.0, normalized_y)),
+                    }))
             delay = max(0, 0.1 - (loop.time() - started))
             await asyncio.sleep(delay)
 

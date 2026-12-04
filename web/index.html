@@ -2,44 +2,66 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=4, user-scalable=yes">
   <meta name="theme-color" content="#10141d">
   <title>Control — Remote Desktop</title>
   <link rel="stylesheet" href="/assets/style.css">
 </head>
 <body>
   <main class="shell">
-    <header><div><span class="eyebrow">PERSONAL REMOTE DESKTOP</span><h1>Control<span>.</span></h1></div><span id="connection" class="status">Offline</span></header>
+    <header>
+      <div><span class="eyebrow">PERSONAL REMOTE DESKTOP</span><h1>Control<span>.</span></h1></div>
+      <span id="connection" class="status">Offline</span>
+    </header>
+
     <section id="login" class="panel">
       <h2>Connect to your laptop</h2>
       <p>Enter the access token displayed in your laptop's terminal.</p>
       <input id="token" type="password" placeholder="Access token" autocomplete="off">
       <button id="connect">Connect</button>
-      <p id="login-error" class="error"></p>
+      <p id="login-error" class="error" role="alert"></p>
     </section>
+
     <section id="remote" hidden>
-      <div class="screen-wrap panel"><img id="screen" alt="Live laptop screen"><div id="screen-hint">Connect to start screen sharing</div></div>
-      <div class="panel controls">
-        <div class="section-title"><h2>Touchpad</h2><span>Drag to move · Tap to click</span></div>
-        <div id="touchpad" class="touchpad">Touch and move here</div>
-        <div class="button-row">
-          <button data-mouse="click">Left click</button><button data-mouse="right_click" class="secondary">Right click</button><button data-mouse="double_click" class="secondary">Double click</button>
+      <div class="panel screen-panel">
+        <div class="section-title">
+          <div><h2>Laptop screen</h2><span id="screen-dimensions" class="muted">Waiting for screen…</span></div>
+          <span id="stream-status" class="stream-status">Not connected</span>
         </div>
-        <div class="button-row">
-          <button id="scroll-up" class="secondary">Scroll up</button><button id="scroll-down" class="secondary">Scroll down</button>
+        <div class="zoom-row">
+          <button id="zoom-out" class="secondary zoom-button" aria-label="Zoom out">−</button>
+          <span id="zoom-level">100%</span>
+          <button id="zoom-in" class="secondary zoom-button" aria-label="Zoom in">+</button>
+          <button id="zoom-fit" class="secondary">Fit screen</button>
         </div>
+        <div id="screen-viewport">
+          <canvas id="screen" aria-label="Remote laptop screen. Tap to click and drag to move or select."></canvas>
+          <div id="screen-hint">Waiting for the first screen frame…</div>
+        </div>
+        <p class="screen-help">Tap to click · Drag to move or select · Right-click with a mouse or trackpad</p>
       </div>
+
       <div class="panel controls">
         <h2>Keyboard</h2>
         <input id="typing" type="text" placeholder="Type here, then tap Send">
-        <div class="button-row"><button id="send-text">Send text</button><button id="enter-key" class="secondary">Enter</button><button id="esc-key" class="secondary">Esc</button></div>
-        <div class="button-row"><button id="ctrl-alt-del" class="secondary">Ctrl + Alt + Delete</button><button id="win-key" class="secondary">Windows key</button></div>
+        <div class="button-row">
+          <button id="send-text">Send text</button>
+          <button id="enter-key" class="secondary">Enter</button>
+          <button id="esc-key" class="secondary">Esc</button>
+        </div>
+        <div class="button-row">
+          <button id="ctrl-alt-del" class="secondary">Ctrl + Alt + Delete</button>
+          <button id="win-key" class="secondary">Windows key</button>
+        </div>
       </div>
+
       <div class="panel controls">
         <h2>Open a file, folder or application</h2>
-        <input id="target" type="text" placeholder="Example: C:\\Users\\You\\Documents">
+        <input id="target" type="text" placeholder="Example: C:\Users\You\Documents">
         <button id="open-target">Open on laptop</button>
+        <p id="open-result" class="muted" aria-live="polite"></p>
       </div>
+
       <button id="disconnect" class="danger">Disconnect</button>
     </section>
     <footer>Control runs on your laptop. Keep access tokens private.</footer>

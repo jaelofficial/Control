@@ -147,6 +147,18 @@ async def remote_socket(websocket: WebSocket):
             started = loop.time()
             frame = await asyncio.to_thread(capture_jpeg)
             await websocket.send_bytes(frame)
+            # MSS captures the desktop image without the hardware mouse cursor, so
+            # send its position separately for the phone-side pointer overlay.
+            with mss.mss() as capture:
+                monitor = capture.monitors[1]
+                cursor_x, cursor_y = pyautogui.position()
+                normalized_x = (cursor_x - monitor["left"]) / max(1, monitor["width"])
+                normalized_y = (cursor_y - monitor["top"]) / max(1, monitor["height"])
+            await websocket.send_text(json.dumps({
+                "type": "cursor",
+                "x": max(0.0, min(1.0, normalized_x)),
+                "y": max(0.0, min(1.0, normalized_y)),
+            }))
             delay = max(0, 0.1 - (loop.time() - started))
             await asyncio.sleep(delay)
 

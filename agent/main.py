@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import ctypes
 import io
 import json
 import os
 import secrets
 import socket
 import sys
+import time
 from pathlib import Path
 from typing import Literal
 
@@ -81,23 +83,46 @@ def perform_mouse(command: dict) -> None:
     x = monitor["left"] + min(monitor["width"] - 1, max(0, int(float(command.get("x", 0.5)) * monitor["width"])))
     y = monitor["top"] + min(monitor["height"] - 1, max(0, int(float(command.get("y", 0.5)) * monitor["height"])))
     action = command.get("action")
-    if action == "move":
-        pyautogui.moveTo(x, y, duration=0)
-    elif action == "down":
-        pyautogui.moveTo(x, y, duration=0)
-        pyautogui.mouseDown()
-    elif action == "up":
-        pyautogui.moveTo(x, y, duration=0)
-        pyautogui.mouseUp()
-    elif action == "click":
-        pyautogui.click(x, y)
-    elif action == "double_click":
-        pyautogui.doubleClick(x, y)
-    elif action == "right_click":
-        pyautogui.rightClick(x, y)
-    elif action == "scroll":
-        pyautogui.moveTo(x, y, duration=0)
-        pyautogui.scroll(int(command.get("amount", 0)))
+    if sys.platform == "win32":
+        user32 = ctypes.windll.user32
+        user32.SetCursorPos(x, y)
+        flags = {"down": 0x0002, "up": 0x0004, "right_down": 0x0008,
+                 "right_up": 0x0010, "wheel": 0x0800}
+        if action == "down":
+            user32.mouse_event(flags["down"], 0, 0, 0, 0)
+        elif action == "up":
+            user32.mouse_event(flags["up"], 0, 0, 0, 0)
+        elif action == "click":
+            user32.mouse_event(flags["down"], 0, 0, 0, 0)
+            user32.mouse_event(flags["up"], 0, 0, 0, 0)
+        elif action == "double_click":
+            for _ in range(2):
+                user32.mouse_event(flags["down"], 0, 0, 0, 0)
+                user32.mouse_event(flags["up"], 0, 0, 0, 0)
+                time.sleep(0.08)
+        elif action == "right_click":
+            user32.mouse_event(flags["right_down"], 0, 0, 0, 0)
+            user32.mouse_event(flags["right_up"], 0, 0, 0, 0)
+        elif action == "scroll":
+            user32.mouse_event(flags["wheel"], 0, 0, int(command.get("amount", 0)) * 120, 0)
+    else:
+        if action == "move":
+            pyautogui.moveTo(x, y, duration=0)
+        elif action == "down":
+            pyautogui.moveTo(x, y, duration=0)
+            pyautogui.mouseDown()
+        elif action == "up":
+            pyautogui.moveTo(x, y, duration=0)
+            pyautogui.mouseUp()
+        elif action == "click":
+            pyautogui.click(x, y)
+        elif action == "double_click":
+            pyautogui.doubleClick(x, y)
+        elif action == "right_click":
+            pyautogui.rightClick(x, y)
+        elif action == "scroll":
+            pyautogui.moveTo(x, y, duration=0)
+            pyautogui.scroll(int(command.get("amount", 0)))
 
 
 def perform_keyboard(command: dict) -> None:
@@ -248,7 +273,7 @@ def print_connection_info() -> None:
     addresses = sorted({item[4][0] for item in socket.getaddrinfo(hostname, None) if ":" not in item[4][0]})
     print("\n=== CONTROL AGENT ===")
     print(f"Access token: {TOKEN}")
-    print("Open one of these addresses on your phone (same Wi-Fi):")
+    print("Open one of these addresses on your phone (same Wi-Fi or Tailscale):")
     for address in addresses:
         print(f"  http://{address}:8765")
     print("Keep this token private. Press Ctrl+C to stop the agent.\n")

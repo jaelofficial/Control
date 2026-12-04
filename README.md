@@ -17,7 +17,7 @@ Control is a personal remote-desktop project for controlling your own Windows la
 
 - Windows 10/11 laptop (initial target)
 - Python 3.10+
-- Phone and laptop on the same trusted Wi-Fi network
+- Phone and laptop on the same trusted Wi-Fi network, or connected to the same private Tailscale network for remote access
 
 ## Setup
 
@@ -35,7 +35,21 @@ Control is a personal remote-desktop project for controlling your own Windows la
 6. Start the agent:
    `python -m uvicorn agent.main:app --host 0.0.0.0 --port 8765`
 
-On startup, the terminal prints a randomly generated access token and the laptop's LAN address. Open that address from your phone, enter the token, and connect.
+On startup, the terminal prints a randomly generated access token and available network addresses. Open the laptop address from your phone, enter the token, and connect.
+
+## Remote access from different networks
+
+For secure access when the phone and laptop are on different internet connections, use **Tailscale** on both devices:
+
+1. Install Tailscale on the Windows laptop from https://tailscale.com/download.
+2. Install the Tailscale app on the phone.
+3. Sign in to the same personal Tailscale account on both devices and connect both to the tailnet.
+4. On the laptop, open Tailscale and copy its Tailscale IPv4 address (usually starts with `100.`).
+5. Keep the Control agent running. On the phone, open `http://TAILSCALE-IP:8765`, replace the example with the laptop's Tailscale IP, enter the Control access token, and connect.
+
+Tailscale creates an encrypted private network between your devices, so they do not need to be on the same Wi-Fi. It can establish a direct connection or relay encrypted traffic when a direct path is unavailable. Keep Tailscale connected and keep the laptop awake and the Control agent running. Press Disconnect in Control when finished.
+
+Bluetooth pairing by itself is not a suitable transport for this screen-streaming application: it does not automatically provide a browser-accessible network path, and its bandwidth is a poor fit for continuous desktop video. Tailscale is the recommended route for the always-online, cross-network use case. Bluetooth is not required.
 
 To update an existing clone, stop the running server with Ctrl+C, then run `git pull origin main` from the project folder before starting it again.
 
@@ -43,7 +57,7 @@ You can set a stable token before starting the server with the `CONTROL_TOKEN` e
 
 ## Safety
 
-This software can control your computer. Use it only on devices you own or are authorized to administer. Start with a trusted private Wi-Fi network. The current local-network connection uses HTTP, so do not use it on untrusted Wi-Fi, port-forward port 8765, or expose this development server directly to the public internet. Remote internet access will require a secure transport and stronger pairing/session controls.
+This software can control your computer. Use it only on devices you own or are authorized to administer. Start with a trusted private Wi-Fi network. The local Wi-Fi connection uses HTTP and should only be used on a trusted private network. For remote access, use the private Tailscale network so traffic is encrypted between devices. Do not port-forward port 8765 or expose this development server directly to the public internet.
 
 The project intentionally does not provide arbitrary shell execution. File/folder opening uses the operating system's normal file-opening mechanism.
 

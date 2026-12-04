@@ -4,6 +4,8 @@ let screenWidth = 0;
 let screenHeight = 0;
 let zoom = 1;
 let pressed = false;
+let pointerStart = null;
+let dragStarted = false;
 let lastFrameUrl = null;
 const $ = (id) => document.getElementById(id);
 
@@ -56,6 +58,8 @@ function connectSocket() {
           screenHeight = message.height;
           $("screen-dimensions").textContent = `${screenWidth} × ${screenHeight}`;
           $("stream-status").textContent = "Live screen";
+        } else if (message.type === "cursor") {
+          setCursorPosition(message.x, message.y);
         } else if (message.type === "error") {
           $("stream-status").textContent = message.message;
         }
@@ -114,39 +118,68 @@ function screenPoint(event) {
   };
 }
 
+function setCursorPosition(x, y) {
+  const cursor = $("remote-cursor");
+  cursor.style.left = `${Math.max(0, Math.min(1, x)) * 100}%`;
+  cursor.style.top = `${Math.max(0, Math.min(1, y)) * 100}%`;
+  cursor.hidden = false;
+}
+
 const screen = $("screen");
 screen.addEventListener("contextmenu", (event) => {
   event.preventDefault();
   const point = screenPoint(event);
+  setCursorPosition(point.x, point.y);
   sendSocket({type:"mouse", action:"right_click", ...point});
 });
 
 screen.addEventListener("pointerdown", (event) => {
+  if (event.pointerType === "mouse" && event.button !== 0) return;
   event.preventDefault();
   screen.setPointerCapture(event.pointerId);
   pressed = true;
-  const point = screenPoint(event);
-  sendSocket({type:"mouse", action:"down", ...point});
+  dragStarted = false;
+  pointerStart = { ...screenPoint(event), clientX:event.clientX, clientY:event.clientY };
+  setCursorPosition(pointerStart.x, pointerStart.y);
 });
 
 screen.addEventListener("pointermove", (event) => {
-  if (!pressed) return;
   const point = screenPoint(event);
-  sendSocket({type:"mouse", action:"move", ...point});
+  setCursorPosition(point.x, point.y);
+  if (!pressed) {
+    sendSocket({type:"mouse", action:"move", ...point});
+    return;
+  }
+
+  const distance = Math.hypot(event.clientX - pointerStart.clientX, event.clientY - pointerStart.clientY);
+  if (!dragStarted && distance >= 8) {
+    dragStarted = true;
+    sendSocket({type:"mouse", action:"down", x:pointerStart.x, y:pointerStart.y});
+  }
+  if (dragStarted) sendSocket({type:"mouse", action:"move", ...point});
 });
 
-function releasePointer(event) {
+function releasePointer(event, cancelled = false) {
   if (!pressed) return;
   pressed = false;
   const point = screenPoint(event);
-  sendSocket({type:"mouse", action:"up", ...point});
+  setCursorPosition(point.x, point.y);
+  if (dragStarted) {
+    sendSocket({type:"mouse", action:"up", ...point});
+  } else if (!cancelled) {
+    sendSocket({type:"mouse", action:"click", ...point});
+  }
+  pointerStart = null;
+  dragStarted = false;
 }
-screen.addEventListener("pointerup", releasePointer);
-screen.addEventListener("pointercancel", releasePointer);
+screen.addEventListener("pointerup", (event) => releasePointer(event));
+screen.addEventListener("pointercancel", (event) => releasePointer(event, true));
 screen.addEventListener("lostpointercapture", () => {
   if (pressed) {
+    if (dragStarted) sendSocket({type:"mouse", action:"up", x:pointerStart.x, y:pointerStart.y});
     pressed = false;
-    sendSocket({type:"mouse", action:"up", x:0.5, y:0.5});
+    pointerStart = null;
+    dragStarted = false;
   }
 });
 
@@ -180,6 +213,8 @@ $("open-target").onclick = async () => {
 
 $("disconnect").onclick = () => {
   pressed = false;
+  pointerStart = null;
+  dragStarted = false;
   if (socket) socket.close();
   socket = null;
   token = "";

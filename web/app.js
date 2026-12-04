@@ -88,6 +88,10 @@ function applyDisplaySelection() {
   document.querySelectorAll(".monitor-tile").forEach((tile) => {
     tile.hidden = !both && tile.dataset.monitor !== selected;
   });
+  Object.keys(remoteCursors).forEach((id) => {
+    const p = remoteCursors[id];
+    setCursorPosition(Number(id), p.x, p.y);
+  });
 }
 $("display-select").addEventListener("change", applyDisplaySelection);
 

@@ -1,14 +1,10 @@
 let token = "";
 let socket = null;
-let screenWidth = 0;
-let screenHeight = 0;
+let monitors = [];
+let pendingFrameMonitor = 0;
 let zoom = 1;
-let pressed = false;
-let pointerStart = null;
-let dragStarted = false;
-let remoteCursorX = 0.5;
-let remoteCursorY = 0.5;
-let lastFrameUrl = null;
+let pointerStates = new Map();
+let remoteCursors = {};
 const $ = (id) => document.getElementById(id);
 
 function setConnected(connected) {
@@ -37,63 +33,114 @@ function sendSocket(data) {
 }
 
 function updateZoom() {
-  $("screen").style.width = `${zoom * 100}%`;
-  $("zoom-level").textContent = `${Math.round(zoom * 100)}%`;
-  if (!$("remote-cursor").hidden) setCursorPosition(remoteCursorX, remoteCursorY);
+  document.querySelectorAll(".remote-screen").forEach((canvas) => {
+    canvas.style.width = (zoom * 100) + "%";
+  });
+  $("zoom-level").textContent = Math.round(zoom * 100) + "%";
+  Object.keys(remoteCursors).forEach((id) => {
+    const p = remoteCursors[id];
+    setCursorPosition(Number(id), p.x, p.y);
+  });
 }
+
+function buildMonitors(items) {
+  monitors = items || [];
+  const grid = $("screen-grid");
+  const select = $("display-select");
+  grid.innerHTML = "";
+  select.innerHTML = "";
+  monitors.forEach((monitor) => {
+    const option = document.createElement("option");
+    option.value = String(monitor.id);
+    option.textContent = "Screen " + (monitor.id + 1);
+    select.appendChild(option);
+
+    const tile = document.createElement("div");
+    tile.className = "monitor-tile";
+    tile.dataset.monitor = String(monitor.id);
+    tile.innerHTML =
+      '<div class="monitor-label">Screen ' + (monitor.id + 1) + ' · ' +
+      monitor.width + ' × ' + monitor.height + '</div>' +
+      '<div class="screen-viewport">' +
+      '<canvas class="remote-screen" aria-label="Remote screen. Tap to click and drag to move or select."></canvas>' +
+      '<div class="remote-cursor" aria-hidden="true" hidden></div>' +
+      '<div class="screen-hint">Waiting for screen frame…</div></div>';
+    grid.appendChild(tile);
+    attachScreenControls(tile);
+  });
+
+  if (monitors.length > 1) {
+    const both = document.createElement("option");
+    both.value = "both";
+    both.textContent = "Both screens";
+    select.appendChild(both);
+    $("display-options").hidden = false;
+  } else {
+    $("display-options").hidden = true;
+  }
+  applyDisplaySelection();
+}
+
+function applyDisplaySelection() {
+  const selected = $("display-select").value || "0";
+  const both = selected === "both";
+  $("screen-grid").classList.toggle("both", both);
+  document.querySelectorAll(".monitor-tile").forEach((tile) => {
+    tile.hidden = !both && tile.dataset.monitor !== selected;
+  });
+}
+$("display-select").addEventListener("change", applyDisplaySelection);
 
 function connectSocket() {
   const scheme = location.protocol === "https:" ? "wss:" : "ws:";
-  socket = new WebSocket(`${scheme}//${location.host}/ws/remote`);
+  socket = new WebSocket(scheme + "//" + location.host + "/ws/remote");
   socket.binaryType = "blob";
-
   socket.addEventListener("open", () => {
     $("stream-status").textContent = "Authenticating…";
-    socket.send(JSON.stringify({type:"auth", token}));
+    socket.send(JSON.stringify({type:"auth", token:token}));
   });
-
   socket.addEventListener("message", async (event) => {
     if (typeof event.data === "string") {
       try {
         const message = JSON.parse(event.data);
         if (message.type === "ready") {
-          screenWidth = message.width;
-          screenHeight = message.height;
-          $("screen-dimensions").textContent = `${screenWidth} × ${screenHeight}`;
+          buildMonitors(message.monitors || [{id:0,width:message.width,height:message.height,left:0,top:0}]);
+          $("screen-dimensions").textContent = monitors.length + (monitors.length === 1 ? " display" : " displays");
           $("stream-status").textContent = "Live screen";
+        } else if (message.type === "frame") {
+          pendingFrameMonitor = message.monitor;
         } else if (message.type === "cursor") {
-          setCursorPosition(message.x, message.y);
+          setCursorPosition(message.monitor, message.x, message.y);
         } else if (message.type === "error") {
           $("stream-status").textContent = message.message;
         }
       } catch (_) {}
       return;
     }
-
     try {
       const bitmap = await createImageBitmap(event.data);
-      const canvas = $("screen");
-      if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
-        canvas.width = bitmap.width;
-        canvas.height = bitmap.height;
+      const tile = document.querySelector('.monitor-tile[data-monitor="' + pendingFrameMonitor + '"]');
+      if (tile) {
+        const canvas = tile.querySelector(".remote-screen");
+        if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
+          canvas.width = bitmap.width;
+          canvas.height = bitmap.height;
+        }
+        canvas.getContext("2d", {alpha:false}).drawImage(bitmap, 0, 0);
+        tile.querySelector(".screen-hint").hidden = true;
       }
-      const context = canvas.getContext("2d", {alpha:false});
-      context.drawImage(bitmap, 0, 0);
       bitmap.close();
-      $("screen-hint").hidden = true;
       $("stream-status").textContent = "Live screen · approx. 10 FPS";
     } catch (error) {
       console.error("Could not display screen frame", error);
     }
   });
-
   socket.addEventListener("close", () => {
     if (!$("remote").hidden) {
       $("stream-status").textContent = "Stream disconnected";
       setConnected(false);
     }
   });
-
   socket.addEventListener("error", () => {
     $("stream-status").textContent = "Connection error";
   });
@@ -103,7 +150,6 @@ $("connect").addEventListener("click", async () => {
   token = $("token").value.trim();
   try {
     await api("/api/status");
-    // Validate the token before showing the remote controls.
     await api("/api/screen");
     setConnected(true);
     $("login-error").textContent = "";
@@ -113,117 +159,105 @@ $("connect").addEventListener("click", async () => {
   }
 });
 
-function screenPoint(event) {
-  const rect = $("screen").getBoundingClientRect();
+function screenPoint(event, canvas) {
+  const rect = canvas.getBoundingClientRect();
   return {
     x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
     y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height))
   };
 }
 
-function setCursorPosition(x, y) {
-  remoteCursorX = Math.max(0, Math.min(1, x));
-  remoteCursorY = Math.max(0, Math.min(1, y));
-  const cursor = $("remote-cursor");
-  const viewport = $("screen-viewport").getBoundingClientRect();
-  const canvas = $("screen").getBoundingClientRect();
-  // Position the cursor over the displayed image, including when the image is zoomed
-  // or the viewport is scrolled.
-  cursor.style.left = `${canvas.left - viewport.left + remoteCursorX * canvas.width}px`;
-  cursor.style.top = `${canvas.top - viewport.top + remoteCursorY * canvas.height}px`;
+function setCursorPosition(monitorId, x, y) {
+  remoteCursors[monitorId] = {x:x,y:y};
+  const tile = document.querySelector('.monitor-tile[data-monitor="' + monitorId + '"]');
+  if (!tile) return;
+  const cursor = tile.querySelector(".remote-cursor");
+  const viewport = tile.querySelector(".screen-viewport").getBoundingClientRect();
+  const canvas = tile.querySelector(".remote-screen").getBoundingClientRect();
+  cursor.style.left = (canvas.left - viewport.left + x * canvas.width) + "px";
+  cursor.style.top = (canvas.top - viewport.top + y * canvas.height) + "px";
   cursor.hidden = false;
 }
 
-const screen = $("screen");
-$("screen-viewport").addEventListener("scroll", () => {
-  if (!$("remote-cursor").hidden) setCursorPosition(remoteCursorX, remoteCursorY);
-});
-window.addEventListener("resize", () => {
-  if (!$("remote-cursor").hidden) setCursorPosition(remoteCursorX, remoteCursorY);
-});
-screen.addEventListener("contextmenu", (event) => {
-  event.preventDefault();
-  const point = screenPoint(event);
-  setCursorPosition(point.x, point.y);
-  sendSocket({type:"mouse", action:"right_click", ...point});
-});
-
-screen.addEventListener("pointerdown", (event) => {
-  if (event.pointerType === "mouse" && event.button !== 0) return;
-  event.preventDefault();
-  screen.setPointerCapture(event.pointerId);
-  pressed = true;
-  dragStarted = false;
-  pointerStart = { ...screenPoint(event), clientX:event.clientX, clientY:event.clientY };
-  setCursorPosition(pointerStart.x, pointerStart.y);
-  // Move the real laptop pointer to the touch immediately. A tap is then
-  // committed as a click on pointerup, while a drag becomes a held mouse button.
-  sendSocket({type:"mouse", action:"move", x:pointerStart.x, y:pointerStart.y});
-});
-
-screen.addEventListener("pointermove", (event) => {
-  const point = screenPoint(event);
-  setCursorPosition(point.x, point.y);
-  if (!pressed) {
-    sendSocket({type:"mouse", action:"move", ...point});
-    return;
+function attachScreenControls(tile) {
+  const canvas = tile.querySelector(".remote-screen");
+  const monitorId = Number(tile.dataset.monitor);
+  tile.querySelector(".screen-viewport").addEventListener("scroll", () => {
+    const p = remoteCursors[monitorId];
+    if (p) setCursorPosition(monitorId, p.x, p.y);
+  });
+  canvas.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    const p = screenPoint(event, canvas);
+    setCursorPosition(monitorId, p.x, p.y);
+    sendSocket({type:"mouse",action:"right_click",monitor:monitorId,x:p.x,y:p.y});
+  });
+  canvas.addEventListener("pointerdown", (event) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    event.preventDefault();
+    canvas.setPointerCapture(event.pointerId);
+    const p = screenPoint(event, canvas);
+    pointerStates.set(event.pointerId, {monitor:monitorId,start:p,last:p,clientX:event.clientX,clientY:event.clientY,drag:false});
+    setCursorPosition(monitorId,p.x,p.y);
+    sendSocket({type:"mouse",action:"move",monitor:monitorId,x:p.x,y:p.y});
+  });
+  canvas.addEventListener("pointermove", (event) => {
+    const p = screenPoint(event, canvas);
+    setCursorPosition(monitorId,p.x,p.y);
+    const state = pointerStates.get(event.pointerId);
+    if (!state) {
+      sendSocket({type:"mouse",action:"move",monitor:monitorId,x:p.x,y:p.y});
+      return;
+    }
+    const distance = Math.hypot(event.clientX-state.clientX,event.clientY-state.clientY);
+    if (!state.drag && distance >= 8) {
+      state.drag = true;
+      sendSocket({type:"mouse",action:"down",monitor:monitorId,x:state.start.x,y:state.start.y});
+    }
+    if (state.drag) sendSocket({type:"mouse",action:"move",monitor:monitorId,x:p.x,y:p.y});
+    state.last = p;
+  });
+  function release(event,cancelled) {
+    const state = pointerStates.get(event.pointerId);
+    if (!state) return;
+    const p = screenPoint(event,canvas);
+    if (state.drag) {
+      sendSocket({type:"mouse",action:"up",monitor:monitorId,x:p.x,y:p.y});
+    } else if (!cancelled) {
+      sendSocket({type:"mouse",action:"move",monitor:monitorId,x:p.x,y:p.y});
+      sendSocket({type:"mouse",action:"click",monitor:monitorId,x:p.x,y:p.y});
+    }
+    pointerStates.delete(event.pointerId);
   }
-
-  const distance = Math.hypot(event.clientX - pointerStart.clientX, event.clientY - pointerStart.clientY);
-  if (!dragStarted && distance >= 8) {
-    dragStarted = true;
-    sendSocket({type:"mouse", action:"down", x:pointerStart.x, y:pointerStart.y});
-  }
-  if (dragStarted) sendSocket({type:"mouse", action:"move", ...point});
-});
-
-function releasePointer(event, cancelled = false) {
-  if (!pressed) return;
-  pressed = false;
-  const point = screenPoint(event);
-  setCursorPosition(point.x, point.y);
-  if (dragStarted) {
-    sendSocket({type:"mouse", action:"up", ...point});
-  } else if (!cancelled) {
-    sendSocket({type:"mouse", action:"move", ...point});
-    sendSocket({type:"mouse", action:"click", ...point});
-  }
-  pointerStart = null;
-  dragStarted = false;
+  canvas.addEventListener("pointerup",(event)=>release(event,false));
+  canvas.addEventListener("pointercancel",(event)=>release(event,true));
+  canvas.addEventListener("lostpointercapture",(event)=>{
+    const state=pointerStates.get(event.pointerId);
+    if(state && state.drag) sendSocket({type:"mouse",action:"up",monitor:monitorId,x:state.last.x,y:state.last.y});
+    pointerStates.delete(event.pointerId);
+  });
 }
-screen.addEventListener("pointerup", (event) => releasePointer(event));
-screen.addEventListener("pointercancel", (event) => releasePointer(event, true));
-screen.addEventListener("lostpointercapture", () => {
-  if (pressed) {
-    if (dragStarted) sendSocket({type:"mouse", action:"up", x:pointerStart.x, y:pointerStart.y});
-    pressed = false;
-    pointerStart = null;
-    dragStarted = false;
-  }
-});
 
-$("zoom-in").onclick = () => { zoom = Math.min(2.5, zoom + 0.25); updateZoom(); };
-$("zoom-out").onclick = () => { zoom = Math.max(0.5, zoom - 0.25); updateZoom(); };
+$("zoom-in").onclick = () => { zoom = Math.min(2.5,zoom+0.25); updateZoom(); };
+$("zoom-out").onclick = () => { zoom = Math.max(0.5,zoom-0.25); updateZoom(); };
 $("zoom-fit").onclick = () => { zoom = 1; updateZoom(); };
 
 $("send-text").onclick = () => {
-  const text = $("typing").value;
-  if (text) {
-    sendSocket({type:"keyboard", action:"type", text});
+  const value = $("typing").value;
+  if (value) {
+    sendSocket({type:"keyboard",action:"type",text:value});
     $("typing").value = "";
   }
 };
-$("typing").addEventListener("keydown", (event) => {
-  if (event.key === "Enter") $("send-text").click();
-});
-$("enter-key").onclick = () => sendSocket({type:"keyboard", action:"key", key:"enter"});
-$("esc-key").onclick = () => sendSocket({type:"keyboard", action:"key", key:"esc"});
-$("win-key").onclick = () => sendSocket({type:"keyboard", action:"key", key:"win"});
-$("ctrl-alt-del").onclick = () => sendSocket({type:"keyboard", action:"hotkey", keys:["ctrl","alt","delete"]});
+$("typing").addEventListener("keydown",(event)=>{if(event.key==="Enter")$("send-text").click();});
+$("enter-key").onclick = () => sendSocket({type:"keyboard",action:"key",key:"enter"});
+$("esc-key").onclick = () => sendSocket({type:"keyboard",action:"key",key:"esc"});
+$("win-key").onclick = () => sendSocket({type:"keyboard",action:"key",key:"win"});
+$("ctrl-alt-del").onclick = () => sendSocket({type:"keyboard",action:"hotkey",keys:["ctrl","alt","delete"]});
 
 $("open-target").onclick = async () => {
   try {
-    await api("/api/open", {path:$("target").value});
+    await api("/api/open",{path:$("target").value});
     $("open-result").textContent = "Opened on laptop.";
   } catch (error) {
     $("open-result").textContent = error.message;
@@ -231,17 +265,15 @@ $("open-target").onclick = async () => {
 };
 
 $("disconnect").onclick = () => {
-  pressed = false;
-  pointerStart = null;
-  dragStarted = false;
-  $("remote-cursor").hidden = true;
+  pointerStates.clear();
+  remoteCursors = {};
   if (socket) socket.close();
   socket = null;
   token = "";
   $("token").value = "";
   $("typing").value = "";
-  $("screen").width = 0;
-  $("screen").height = 0;
+  $("screen-grid").innerHTML = "";
+  monitors = [];
   setConnected(false);
   $("stream-status").textContent = "Not connected";
 };

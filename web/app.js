@@ -118,8 +118,9 @@ function connectSocket() {
       return;
     }
     try {
+      const frameMonitor = pendingFrameMonitor;
       const bitmap = await createImageBitmap(event.data);
-      const tile = document.querySelector('.monitor-tile[data-monitor="' + pendingFrameMonitor + '"]');
+      const tile = document.querySelector('.monitor-tile[data-monitor="' + frameMonitor + '"]');
       if (tile) {
         const canvas = tile.querySelector(".remote-screen");
         if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {

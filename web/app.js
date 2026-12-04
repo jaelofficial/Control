@@ -5,6 +5,8 @@ let pendingFrameMonitor = 0;
 let zoom = 1;
 let pointerStates = new Map();
 let remoteCursors = {};
+let lastMoveSentAt = 0;
+const MOUSE_MOVE_INTERVAL = 1000 / 30;
 const $ = (id) => document.getElementById(id);
 
 function setConnected(connected) {
@@ -30,6 +32,13 @@ async function api(path, body) {
 
 function sendSocket(data) {
   if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(data));
+}
+
+function sendMouseMove(monitor, x, y, force = false) {
+  const now = performance.now();
+  if (!force && now - lastMoveSentAt < MOUSE_MOVE_INTERVAL) return;
+  lastMoveSentAt = now;
+  sendSocket({type:"mouse", action:"move", monitor, x, y});
 }
 
 function updateZoom() {
@@ -211,7 +220,7 @@ function attachScreenControls(tile) {
     setCursorPosition(monitorId,p.x,p.y);
     const state = pointerStates.get(event.pointerId);
     if (!state) {
-      sendSocket({type:"mouse",action:"move",monitor:monitorId,x:p.x,y:p.y});
+      sendMouseMove(monitorId,p.x,p.y);
       return;
     }
     const distance = Math.hypot(event.clientX-state.clientX,event.clientY-state.clientY);
@@ -229,7 +238,7 @@ function attachScreenControls(tile) {
     if (state.drag) {
       sendSocket({type:"mouse",action:"up",monitor:monitorId,x:p.x,y:p.y});
     } else if (!cancelled) {
-      sendSocket({type:"mouse",action:"move",monitor:monitorId,x:p.x,y:p.y});
+      sendMouseMove(monitorId,p.x,p.y,true);
       sendSocket({type:"mouse",action:"click",monitor:monitorId,x:p.x,y:p.y});
     }
     pointerStates.delete(event.pointerId);

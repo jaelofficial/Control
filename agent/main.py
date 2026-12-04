@@ -59,6 +59,9 @@ def screen_size() -> tuple[int, int]:
     return int(width), int(height)
 
 
+_MONITOR_CACHE: list[dict] = []
+
+
 def capture_jpeg(monitor_index: int = 0) -> bytes:
     with mss.mss() as capture:
         monitors = capture.monitors[1:]
@@ -67,19 +70,19 @@ def capture_jpeg(monitor_index: int = 0) -> bytes:
         monitor = monitors[monitor_index]
         shot = capture.grab(monitor)
         image = Image.frombytes("RGB", shot.size, shot.rgb)
-        image.thumbnail((1920, 1200), Image.Resampling.LANCZOS)
+        # Faster resampling and JPEG encoding reduce CPU time per frame.
+        image.thumbnail((1600, 1000), Image.Resampling.BILINEAR)
         buffer = io.BytesIO()
-        image.save(buffer, format="JPEG", quality=58, optimize=True)
+        image.save(buffer, format="JPEG", quality=55, optimize=False)
         return buffer.getvalue()
 
 
 def perform_mouse(command: dict) -> None:
     monitor_index = int(command.get("monitor", 0))
-    with mss.mss() as capture:
-        monitors = capture.monitors[1:]
-        if monitor_index < 0 or monitor_index >= len(monitors):
-            raise ValueError("Display is no longer available")
-        monitor = monitors[monitor_index]
+    monitors = _MONITOR_CACHE
+    if monitor_index < 0 or monitor_index >= len(monitors):
+        raise ValueError("Display is no longer available")
+    monitor = monitors[monitor_index]
     x = monitor["left"] + min(monitor["width"] - 1, max(0, int(float(command.get("x", 0.5)) * monitor["width"])))
     y = monitor["top"] + min(monitor["height"] - 1, max(0, int(float(command.get("y", 0.5)) * monitor["height"])))
     action = command.get("action")
@@ -149,12 +152,14 @@ def home():
 
 
 def monitor_info() -> list[dict]:
+    global _MONITOR_CACHE
     with mss.mss() as capture:
-        return [
+        _MONITOR_CACHE = [
             {"id": index, "width": int(monitor["width"]), "height": int(monitor["height"]),
              "left": int(monitor["left"]), "top": int(monitor["top"])}
             for index, monitor in enumerate(capture.monitors[1:])
         ]
+    return _MONITOR_CACHE
 
 
 @app.get("/api/status")
@@ -184,15 +189,16 @@ async def remote_socket(websocket: WebSocket):
     width, height = screen_size()
     monitors = monitor_info()
     await websocket.send_text(json.dumps({"type": "ready", "width": width, "height": height,
-                                          "monitors": monitors, "fps_target": 10}))
+                                          "monitors": monitors, "fps_target": 15}))
 
     async def stream_screen():
         loop = asyncio.get_running_loop()
         while True:
             started = loop.time()
-            monitors_now = monitor_info()
+            # Display geometry is cached for this connection; refresh by reconnecting
+            # after changing Windows display settings.
             cursor_x, cursor_y = pyautogui.position()
-            for monitor in monitors_now:
+            for monitor in monitors:
                 index = monitor["id"]
                 frame = await asyncio.to_thread(capture_jpeg, index)
                 await websocket.send_text(json.dumps({"type": "frame", "monitor": index}))
@@ -207,7 +213,7 @@ async def remote_socket(websocket: WebSocket):
                         "x": max(0.0, min(1.0, normalized_x)),
                         "y": max(0.0, min(1.0, normalized_y)),
                     }))
-            delay = max(0, 0.1 - (loop.time() - started))
+            delay = max(0, (1 / 15) - (loop.time() - started))
             await asyncio.sleep(delay)
 
     async def receive_controls():
@@ -218,7 +224,9 @@ async def remote_socket(websocket: WebSocket):
             kind = message.get("type")
             try:
                 if kind == "mouse":
-                    await asyncio.to_thread(perform_mouse, message)
+                    # Mouse input is a short native call on Windows. Avoid creating
+                    # a worker-thread task for every pointer movement.
+                    perform_mouse(message)
                 elif kind == "keyboard":
                     await asyncio.to_thread(perform_keyboard, message)
             except (ValueError, TypeError, KeyError):
@@ -276,6 +284,7 @@ def print_connection_info() -> None:
     print("Open one of these addresses on your phone (same Wi-Fi or Tailscale):")
     for address in addresses:
         print(f"  http://{address}:8765")
+    print("Stream target: 15 FPS per display (actual rate depends on capture/network speed).")
     print("Keep this token private. Press Ctrl+C to stop the agent.\n")
 
 

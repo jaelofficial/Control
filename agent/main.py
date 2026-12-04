@@ -12,7 +12,7 @@ from typing import Literal
 import mss
 import pyautogui
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from PIL import Image
@@ -70,7 +70,7 @@ def screen():
         image.thumbnail((1600, 1000))
         buffer = io.BytesIO()
         image.save(buffer, format="JPEG", quality=65, optimize=True)
-        return FileResponse  # replaced below
+        return Response(content=buffer.getvalue(), media_type="image/jpeg")
 
 
 @app.post("/api/mouse", dependencies=[Depends(require_token)])
@@ -137,3 +137,8 @@ def print_connection_info() -> None:
     for address in addresses:
         print(f"  http://{address}:8765")
     print("Keep this token private. Press Ctrl+C to stop the agent.\n")
+
+
+@app.on_event("startup")
+async def announce_agent() -> None:
+    print_connection_info()

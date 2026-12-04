@@ -34,10 +34,19 @@
           <button id="zoom-in" class="secondary zoom-button" aria-label="Zoom in">+</button>
           <button id="zoom-fit" class="secondary">Fit screen</button>
         </div>
-        <div id="screen-viewport">
-          <canvas id="screen" aria-label="Remote laptop screen. Tap to click and drag to move or select."></canvas>
-          <div id="remote-cursor" aria-hidden="true" hidden></div>
-          <div id="screen-hint">Waiting for the first screen frame…</div>
+        <div id="display-options" class="display-options" hidden>
+          <label for="display-select">Display</label>
+          <select id="display-select"><option value="0">Screen 1</option></select>
+        </div>
+        <div id="screen-grid" class="screen-grid">
+          <div class="monitor-tile" data-monitor="0">
+            <div class="monitor-label">Screen 1</div>
+            <div class="screen-viewport">
+              <canvas class="remote-screen" aria-label="Remote laptop display. Tap to click and drag to move or select."></canvas>
+              <div class="remote-cursor" aria-hidden="true" hidden></div>
+              <div class="screen-hint">Waiting for the first screen frame…</div>
+            </div>
+          </div>
         </div>
         <p class="screen-help">Tap to click · Drag to move or select · Right-click with a mouse or trackpad</p>
       </div>

@@ -120,8 +120,12 @@ function screenPoint(event) {
 
 function setCursorPosition(x, y) {
   const cursor = $("remote-cursor");
-  cursor.style.left = `${Math.max(0, Math.min(1, x)) * 100}%`;
-  cursor.style.top = `${Math.max(0, Math.min(1, y)) * 100}%`;
+  const viewport = $("screen-viewport").getBoundingClientRect();
+  const canvas = $("screen").getBoundingClientRect();
+  // Position the cursor over the displayed image, including when the image is zoomed
+  // or the viewport is scrolled.
+  cursor.style.left = `${canvas.left - viewport.left + Math.max(0, Math.min(1, x)) * canvas.width}px`;
+  cursor.style.top = `${canvas.top - viewport.top + Math.max(0, Math.min(1, y)) * canvas.height}px`;
   cursor.hidden = false;
 }
 
@@ -141,6 +145,9 @@ screen.addEventListener("pointerdown", (event) => {
   dragStarted = false;
   pointerStart = { ...screenPoint(event), clientX:event.clientX, clientY:event.clientY };
   setCursorPosition(pointerStart.x, pointerStart.y);
+  // Move the real laptop pointer to the touch immediately. A tap is then
+  // committed as a click on pointerup, while a drag becomes a held mouse button.
+  sendSocket({type:"mouse", action:"move", x:pointerStart.x, y:pointerStart.y});
 });
 
 screen.addEventListener("pointermove", (event) => {
@@ -167,6 +174,7 @@ function releasePointer(event, cancelled = false) {
   if (dragStarted) {
     sendSocket({type:"mouse", action:"up", ...point});
   } else if (!cancelled) {
+    sendSocket({type:"mouse", action:"move", ...point});
     sendSocket({type:"mouse", action:"click", ...point});
   }
   pointerStart = null;
@@ -215,6 +223,7 @@ $("disconnect").onclick = () => {
   pressed = false;
   pointerStart = null;
   dragStarted = false;
+  $("remote-cursor").hidden = true;
   if (socket) socket.close();
   socket = null;
   token = "";

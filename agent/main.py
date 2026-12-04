@@ -128,12 +128,16 @@ def screen():
 
 @app.websocket("/ws/remote")
 async def remote_socket(websocket: WebSocket):
-    supplied_token = websocket.query_params.get("token", "")
+    await websocket.accept()
+    try:
+        auth_message = await websocket.receive_json()
+    except WebSocketDisconnect:
+        return
+    supplied_token = auth_message.get("token", "") if isinstance(auth_message, dict) and auth_message.get("type") == "auth" else ""
     if not supplied_token or not secrets.compare_digest(supplied_token, TOKEN):
         await websocket.close(code=1008, reason="Invalid access token")
         return
 
-    await websocket.accept()
     width, height = screen_size()
     await websocket.send_text(json.dumps({"type": "ready", "width": width, "height": height, "fps_target": 10}))
 

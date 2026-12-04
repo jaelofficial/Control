@@ -228,7 +228,7 @@ function attachScreenControls(tile) {
       state.drag = true;
       sendSocket({type:"mouse",action:"down",monitor:monitorId,x:state.start.x,y:state.start.y});
     }
-    if (state.drag) sendSocket({type:"mouse",action:"move",monitor:monitorId,x:p.x,y:p.y});
+    if (state.drag) sendMouseMove(monitorId,p.x,p.y);
     state.last = p;
   });
   function release(event,cancelled) {

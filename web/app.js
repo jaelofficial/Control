@@ -6,6 +6,8 @@ let zoom = 1;
 let pressed = false;
 let pointerStart = null;
 let dragStarted = false;
+let remoteCursorX = 0.5;
+let remoteCursorY = 0.5;
 let lastFrameUrl = null;
 const $ = (id) => document.getElementById(id);
 
@@ -37,6 +39,7 @@ function sendSocket(data) {
 function updateZoom() {
   $("screen").style.width = `${zoom * 100}%`;
   $("zoom-level").textContent = `${Math.round(zoom * 100)}%`;
+  if (!$("remote-cursor").hidden) setCursorPosition(remoteCursorX, remoteCursorY);
 }
 
 function connectSocket() {
@@ -119,17 +122,25 @@ function screenPoint(event) {
 }
 
 function setCursorPosition(x, y) {
+  remoteCursorX = Math.max(0, Math.min(1, x));
+  remoteCursorY = Math.max(0, Math.min(1, y));
   const cursor = $("remote-cursor");
   const viewport = $("screen-viewport").getBoundingClientRect();
   const canvas = $("screen").getBoundingClientRect();
   // Position the cursor over the displayed image, including when the image is zoomed
   // or the viewport is scrolled.
-  cursor.style.left = `${canvas.left - viewport.left + Math.max(0, Math.min(1, x)) * canvas.width}px`;
-  cursor.style.top = `${canvas.top - viewport.top + Math.max(0, Math.min(1, y)) * canvas.height}px`;
+  cursor.style.left = `${canvas.left - viewport.left + remoteCursorX * canvas.width}px`;
+  cursor.style.top = `${canvas.top - viewport.top + remoteCursorY * canvas.height}px`;
   cursor.hidden = false;
 }
 
 const screen = $("screen");
+$("screen-viewport").addEventListener("scroll", () => {
+  if (!$("remote-cursor").hidden) setCursorPosition(remoteCursorX, remoteCursorY);
+});
+window.addEventListener("resize", () => {
+  if (!$("remote-cursor").hidden) setCursorPosition(remoteCursorX, remoteCursorY);
+});
 screen.addEventListener("contextmenu", (event) => {
   event.preventDefault();
   const point = screenPoint(event);

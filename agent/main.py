@@ -1,17 +1,18 @@
 from __future__ import annotations
 
+import asyncio
 import io
+import json
 import os
 import secrets
 import socket
 import sys
-import time
 from pathlib import Path
 from typing import Literal
 
 import mss
 import pyautogui
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -21,9 +22,9 @@ ROOT = Path(__file__).resolve().parent.parent
 WEB_DIR = ROOT / "web"
 TOKEN = os.environ.get("CONTROL_TOKEN") or secrets.token_urlsafe(24)
 
-app = FastAPI(title="Control Agent", version="0.1.0")
+app = FastAPI(title="Control Agent", version="0.2.0")
 pyautogui.FAILSAFE = True
-pyautogui.PAUSE = 0.02
+pyautogui.PAUSE = 0.005
 
 app.mount("/assets", StaticFiles(directory=WEB_DIR), name="assets")
 
@@ -34,7 +35,7 @@ def require_token(x_control_token: str | None = Header(default=None)) -> None:
 
 
 class MouseAction(BaseModel):
-    action: Literal["move", "click", "double_click", "right_click", "scroll"]
+    action: Literal["move", "down", "up", "click", "double_click", "right_click", "scroll"]
     x: float = Field(default=0, ge=0, le=1)
     y: float = Field(default=0, ge=0, le=1)
     amount: int = Field(default=0, ge=-10, le=10)
@@ -51,6 +52,64 @@ class OpenTarget(BaseModel):
     path: str = Field(min_length=1, max_length=2000)
 
 
+def screen_size() -> tuple[int, int]:
+    width, height = pyautogui.size()
+    return int(width), int(height)
+
+
+def capture_jpeg() -> bytes:
+    with mss.mss() as capture:
+        monitor = capture.monitors[1]
+        shot = capture.grab(monitor)
+        image = Image.frombytes("RGB", shot.size, shot.rgb)
+        image.thumbnail((1920, 1200), Image.Resampling.LANCZOS)
+        buffer = io.BytesIO()
+        image.save(buffer, format="JPEG", quality=58, optimize=True)
+        return buffer.getvalue()
+
+
+def perform_mouse(command: dict) -> None:
+    width, height = screen_size()
+    x = min(width - 1, max(0, int(float(command.get("x", 0.5)) * width)))
+    y = min(height - 1, max(0, int(float(command.get("y", 0.5)) * height)))
+    action = command.get("action")
+    if action == "move":
+        pyautogui.moveTo(x, y, duration=0)
+    elif action == "down":
+        pyautogui.moveTo(x, y, duration=0)
+        pyautogui.mouseDown()
+    elif action == "up":
+        pyautogui.moveTo(x, y, duration=0)
+        pyautogui.mouseUp()
+    elif action == "click":
+        pyautogui.click(x, y)
+    elif action == "double_click":
+        pyautogui.doubleClick(x, y)
+    elif action == "right_click":
+        pyautogui.rightClick(x, y)
+    elif action == "scroll":
+        pyautogui.moveTo(x, y, duration=0)
+        pyautogui.scroll(int(command.get("amount", 0)))
+
+
+def perform_keyboard(command: dict) -> None:
+    action = command.get("action")
+    if action == "type":
+        pyautogui.write(str(command.get("text", "")), interval=0.002)
+    elif action == "key":
+        key = command.get("key", "")
+        if key not in pyautogui.KEYBOARD_KEYS:
+            raise ValueError("Unsupported key")
+        pyautogui.press(key)
+    elif action == "hotkey":
+        keys = command.get("keys", [])
+        if not keys or any(key not in pyautogui.KEYBOARD_KEYS for key in keys):
+            raise ValueError("Unsupported shortcut")
+        pyautogui.hotkey(*keys)
+    else:
+        raise ValueError("Unsupported keyboard action")
+
+
 @app.get("/")
 def home():
     return FileResponse(WEB_DIR / "index.html")
@@ -58,58 +117,75 @@ def home():
 
 @app.get("/api/status")
 def status():
-    return {"online": True, "platform": sys.platform, "screen": pyautogui.size()._asdict()}
+    width, height = screen_size()
+    return {"online": True, "platform": sys.platform, "screen": {"width": width, "height": height}}
 
 
 @app.get("/api/screen", dependencies=[Depends(require_token)])
 def screen():
-    with mss.mss() as capture:
-        monitor = capture.monitors[1]
-        shot = capture.grab(monitor)
-        image = Image.frombytes("RGB", shot.size, shot.rgb)
-        image.thumbnail((1600, 1000))
-        buffer = io.BytesIO()
-        image.save(buffer, format="JPEG", quality=65, optimize=True)
-        return Response(content=buffer.getvalue(), media_type="image/jpeg")
+    return Response(content=capture_jpeg(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@app.websocket("/ws/remote")
+async def remote_socket(websocket: WebSocket):
+    supplied_token = websocket.query_params.get("token", "")
+    if not supplied_token or not secrets.compare_digest(supplied_token, TOKEN):
+        await websocket.close(code=1008, reason="Invalid access token")
+        return
+
+    await websocket.accept()
+    width, height = screen_size()
+    await websocket.send_text(json.dumps({"type": "ready", "width": width, "height": height, "fps_target": 10}))
+
+    async def stream_screen():
+        loop = asyncio.get_running_loop()
+        while True:
+            started = loop.time()
+            frame = await asyncio.to_thread(capture_jpeg)
+            await websocket.send_bytes(frame)
+            delay = max(0, 0.1 - (loop.time() - started))
+            await asyncio.sleep(delay)
+
+    async def receive_controls():
+        while True:
+            message = await websocket.receive_json()
+            if not isinstance(message, dict):
+                continue
+            kind = message.get("type")
+            try:
+                if kind == "mouse":
+                    await asyncio.to_thread(perform_mouse, message)
+                elif kind == "keyboard":
+                    await asyncio.to_thread(perform_keyboard, message)
+            except (ValueError, TypeError, KeyError):
+                await websocket.send_text(json.dumps({"type": "error", "message": "Unsupported control command"}))
+
+    try:
+        await asyncio.gather(stream_screen(), receive_controls())
+    except WebSocketDisconnect:
+        pass
+    except RuntimeError:
+        pass
 
 
 @app.post("/api/mouse", dependencies=[Depends(require_token)])
 def mouse(command: MouseAction):
-    width, height = pyautogui.size()
-    x = min(width - 1, int(command.x * width))
-    y = min(height - 1, int(command.y * height))
-    if command.action == "move":
-        pyautogui.moveTo(x, y, duration=0)
-    elif command.action == "click":
-        pyautogui.click(x, y)
-    elif command.action == "double_click":
-        pyautogui.doubleClick(x, y)
-    elif command.action == "right_click":
-        pyautogui.rightClick(x, y)
-    elif command.action == "scroll":
-        pyautogui.moveTo(x, y)
-        pyautogui.scroll(command.amount)
+    perform_mouse(command.model_dump())
     return {"ok": True}
 
 
 @app.post("/api/keyboard", dependencies=[Depends(require_token)])
 def keyboard(command: KeyboardAction):
-    if command.action == "type":
-        pyautogui.write(command.text, interval=0.005)
-    elif command.action == "key":
-        if command.key not in pyautogui.KEYBOARD_KEYS:
-            raise HTTPException(status_code=400, detail="Unsupported key")
-        pyautogui.press(command.key)
-    elif command.action == "hotkey":
-        if not command.keys or any(k not in pyautogui.KEYBOARD_KEYS for k in command.keys):
-            raise HTTPException(status_code=400, detail="Unsupported shortcut")
-        pyautogui.hotkey(*command.keys)
+    try:
+        perform_keyboard(command.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"ok": True}
 
 
 @app.post("/api/open", dependencies=[Depends(require_token)])
 def open_target(target: OpenTarget):
-    # Uses the OS file association; does not invoke a shell or interpret commands.
+    # Opens a path through its Windows file association; it does not execute shell commands.
     path = Path(os.path.expandvars(target.path)).expanduser()
     if not path.exists():
         raise HTTPException(status_code=404, detail="That file or folder does not exist")

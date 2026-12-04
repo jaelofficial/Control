@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.py[cod]
+.env
+.control_token
+.pytest_cache/
+.DS_Store

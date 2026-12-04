@@ -7,6 +7,8 @@ Control is a personal remote-desktop project for controlling your own Windows la
 - Python + FastAPI laptop agent
 - Token-protected HTTP API and authenticated WebSocket session
 - WebSocket screen streaming (target: approximately 10 FPS)
+- Multi-monitor support: select an individual display or view both side by side
+- Touch control mapped to the selected display's actual Windows desktop coordinates
 - Direct screen tapping and dragging mapped to laptop screen coordinates
 - Screen zoom controls
 - Keyboard input and shortcuts

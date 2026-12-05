@@ -12,7 +12,7 @@ import pystray
 import uvicorn
 from PIL import Image, ImageDraw
 
-from .main import TOKEN, app
+from .main import DEVICE_ID, DEVICE_NAME, TOKEN, app
 
 HOST = "0.0.0.0"
 PORT = 8765
@@ -111,6 +111,9 @@ def connection_details() -> str:
     })
     lines = [
         "Control is running in the background.",
+        "",
+        f"Device name: {DEVICE_NAME}",
+        f"Device ID: {DEVICE_ID}",
         "",
         f"This laptop: {LOCAL_URL}",
         "Phone on the same trusted Wi-Fi:",

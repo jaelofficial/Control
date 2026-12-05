@@ -4,3 +4,5 @@
 @media(max-width:600px){.file-toolbar{flex-wrap:wrap}.file-toolbar button{flex:1}.file-entry{flex-wrap:wrap}.file-entry .file-name{flex-basis:100%}.file-entry button{flex:1}}
 
 .remember-row{display:flex;align-items:center;gap:8px;margin:0 0 10px;color:#aeb9ca;font-size:12px}.remember-row input{width:auto;margin:0}
+
+.token-input-row{display:flex;align-items:stretch;gap:8px}.token-input-row input{flex:1;min-width:0;margin:8px 0 12px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}.token-toggle{margin:8px 0 12px;min-width:76px;padding:10px 12px}

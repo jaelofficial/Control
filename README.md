@@ -6,13 +6,13 @@ Control is a personal remote-desktop project for controlling your own Windows la
 
 - Python + FastAPI laptop agent
 - Token-protected HTTP API and authenticated WebSocket session
-- WebSocket screen streaming (target: approximately 10 FPS)
+- WebSocket screen streaming (target: up to 15 FPS; actual rate depends on capture and network speed)
 - Multi-monitor support: select an individual display or view both side by side
 - Touch control mapped to the selected display's actual Windows desktop coordinates
 - Direct screen tapping and dragging mapped to laptop screen coordinates
 - Screen zoom controls
 - Keyboard input and shortcuts
-- Open a file or folder by path
+- Authenticated file manager for browsing the current Windows user's home folder, uploading, downloading, renaming, and deleting files (100 MB upload limit)\n- Clipboard text sharing between phone and laptop\n- Open a file or folder by path
 - Phone-friendly browser interface
 
 ## Requirements
@@ -61,8 +61,8 @@ You can set a stable token before starting the server with the `CONTROL_TOKEN` e
 
 This software can control your computer. Use it only on devices you own or are authorized to administer. Start with a trusted private Wi-Fi network. The local Wi-Fi connection uses HTTP and should only be used on a trusted private network. For remote access, use the private Tailscale network so traffic is encrypted between devices. Do not port-forward port 8765 or expose this development server directly to the public internet.
 
-The project intentionally does not provide arbitrary shell execution. File/folder opening uses the operating system's normal file-opening mechanism.
+The project intentionally does not provide arbitrary shell execution. File/folder opening uses the operating system's normal file-opening mechanism. The file manager restricts operations to the Windows account's home folder and requires the access token for every request. Deletion is permanent, so confirm the selected item before proceeding. Clipboard access is limited to text.
 
 ## Development status
 
-This is an experimental MVP, not a hardened remote-access product. Streaming performance depends on the laptop, screen resolution, browser, and Wi-Fi connection. The stream currently targets approximately 10 FPS; it is not full-motion 30/60 FPS video.
+This is an experimental MVP, not a hardened remote-access product. Streaming performance depends on the laptop, screen resolution, browser, and Wi-Fi connection. The stream targets up to 15 FPS and is not full-motion 30/60 FPS video. Capturing multiple high-resolution displays can reduce the actual frame rate.

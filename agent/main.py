@@ -9,6 +9,7 @@ import secrets
 import socket
 import sys
 import time
+import uuid
 from pathlib import Path
 from typing import Literal
 
@@ -24,18 +25,23 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB_DIR = ROOT / "web"
-def load_or_create_token() -> str:
-    """Keep the local development credential stable across agent restarts."""
+def state_directory() -> Path:
     app_data = os.environ.get("APPDATA")
-    state_dir = Path(app_data) / "Control" if app_data else Path.home() / ".control"
-    token_file = state_dir / "access.token"
+    directory = Path(app_data) / "Control" if app_data else Path.home() / ".control"
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory
+
+
+def load_or_create_token() -> str:
+    """Create one persistent, installation-specific access credential."""
+    token_file = state_directory() / "access.token"
     try:
         existing = token_file.read_text(encoding="utf-8").strip()
         if existing:
             return existing
     except FileNotFoundError:
         pass
-    state_dir.mkdir(parents=True, exist_ok=True)
+
     token = secrets.token_urlsafe(32)
     token_file.write_text(token, encoding="utf-8")
     if os.name != "nt":
@@ -43,7 +49,26 @@ def load_or_create_token() -> str:
     return token
 
 
+def load_or_create_device_id() -> str:
+    """Create a stable identity for this Control installation."""
+    identity_file = state_directory() / "device.id"
+    try:
+        existing = identity_file.read_text(encoding="utf-8").strip()
+        if existing:
+            return existing
+    except FileNotFoundError:
+        pass
+
+    device_id = str(uuid.uuid4())
+    identity_file.write_text(device_id, encoding="utf-8")
+    if os.name != "nt":
+        identity_file.chmod(0o600)
+    return device_id
+
+
 TOKEN = os.environ.get("CONTROL_TOKEN") or load_or_create_token()
+DEVICE_ID = load_or_create_device_id()
+DEVICE_NAME = os.environ.get("COMPUTERNAME") or socket.gethostname()
 
 app = FastAPI(title="Control Agent", version="0.3.0")
 pyautogui.FAILSAFE = True
@@ -209,7 +234,8 @@ def monitor_info() -> list[dict]:
 @app.get("/api/status", dependencies=[Depends(require_token)])
 def status():
     width, height = screen_size()
-    return {"online": True, "platform": sys.platform, "screen": {"width": width, "height": height},
+    return {"online": True, "platform": sys.platform, "device_id": DEVICE_ID,
+            "device_name": DEVICE_NAME, "screen": {"width": width, "height": height},
             "monitors": monitor_info()}
 
 

@@ -278,6 +278,120 @@ $("open-target").onclick = async () => {
   }
 };
 
+async function browseFiles(path) {
+  const query = path ? "?path=" + encodeURIComponent(path) : "";
+  $("file-status").textContent = "Loading folder…";
+  try {
+    const response = await api("/api/files" + query);
+    const data = await response.json();
+    $("file-path").value = data.current;
+    const list = $("file-list");
+    list.replaceChildren();
+    if (data.parent) {
+      const up = document.createElement("button");
+      up.className = "file-entry secondary";
+      up.textContent = "⬆ .. (Parent folder)";
+      up.addEventListener("click", () => browseFiles(data.parent));
+      list.appendChild(up);
+    }
+    for (const item of data.items) {
+      const row = document.createElement("div");
+      row.className = "file-entry";
+      const name = document.createElement("span");
+      name.className = "file-name";
+      name.textContent = (item.is_dir ? "📁 " : "📄 ") + item.name;
+      row.appendChild(name);
+      if (item.is_dir) {
+        const open = document.createElement("button");
+        open.className = "secondary";
+        open.textContent = "Open";
+        open.addEventListener("click", () => browseFiles(item.path));
+        row.appendChild(open);
+      } else {
+        const download = document.createElement("button");
+        download.className = "secondary";
+        download.textContent = "Download";
+        download.addEventListener("click", () => downloadFile(item.path, item.name));
+        row.appendChild(download);
+      }
+      const rename = document.createElement("button");
+      rename.className = "secondary";
+      rename.textContent = "Rename";
+      rename.addEventListener("click", async () => {
+        const newName = prompt("Enter the new name:", item.name);
+        if (!newName || newName === item.name) return;
+        try {
+          await api("/api/files/rename", {path:item.path,new_name:newName});
+          await browseFiles(data.current);
+        } catch (error) { $("file-status").textContent = error.message; }
+      });
+      row.appendChild(rename);
+      const remove = document.createElement("button");
+      remove.className = "danger small-danger";
+      remove.textContent = "Delete";
+      remove.addEventListener("click", async () => {
+        if (!confirm("Permanently delete " + item.name + "?")) return;
+        try {
+          await api("/api/files/delete", {path:item.path});
+          await browseFiles(data.current);
+        } catch (error) { $("file-status").textContent = error.message; }
+      });
+      row.appendChild(remove);
+      list.appendChild(row);
+    }
+    $("file-status").textContent = data.items.length + " item(s). Access is restricted to your Windows user folder.";
+  } catch (error) { $("file-status").textContent = error.message; }
+}
+
+async function downloadFile(path, name) {
+  try {
+    const response = await api("/api/files/download?path=" + encodeURIComponent(path));
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    link.click();
+    URL.revokeObjectURL(url);
+    $("file-status").textContent = "Download started: " + name;
+  } catch (error) { $("file-status").textContent = error.message; }
+}
+
+$("file-browse").addEventListener("click", () => browseFiles($("file-path").value.trim()));
+$("file-upload-button").addEventListener("click", async () => {
+  const chosen = $("file-upload").files[0];
+  if (!chosen) { $("file-status").textContent = "Choose a file from your phone first."; return; }
+  const data = new FormData();
+  data.append("path", $("file-path").value.trim());
+  data.append("file", chosen);
+  $("file-status").textContent = "Uploading…";
+  try {
+    const response = await fetch("/api/files/upload", {method:"POST",headers:{"X-Control-Token":token},body:data});
+    if (!response.ok) {
+      const error = await response.json().catch(()=>({}));
+      throw new Error(error.detail || "Upload failed");
+    }
+    $("file-upload").value = "";
+    await browseFiles($("file-path").value.trim());
+    $("file-status").textContent = "Upload complete.";
+  } catch (error) { $("file-status").textContent = error.message; }
+});
+
+$("clipboard-send").addEventListener("click", async () => {
+  try {
+    await api("/api/clipboard", {text:$("clipboard-text").value});
+    $("clipboard-status").textContent = "Text copied to the laptop clipboard.";
+  } catch (error) { $("clipboard-status").textContent = error.message; }
+});
+$("clipboard-read").addEventListener("click", async () => {
+  try {
+    const response = await api("/api/clipboard");
+    const data = await response.json();
+    $("clipboard-text").value = data.text || "";
+    $("clipboard-status").textContent = "Laptop clipboard retrieved.";
+  } catch (error) { $("clipboard-status").textContent = error.message; }
+});
+
 $("disconnect").onclick = () => {
   pointerStates.clear();
   remoteCursors = {};

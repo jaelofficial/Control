@@ -135,7 +135,14 @@ def main() -> None:
     if not acquire_single_instance():
         return
 
-    config = uvicorn.Config(app, host=HOST, port=PORT, log_level="warning", access_log=False)
+    config = uvicorn.Config(
+        app,
+        host=HOST,
+        port=PORT,
+        log_level="warning",
+        access_log=False,
+        log_config=None,  # pythonw.exe has no stdout/stderr console to inspect
+    )
     server = uvicorn.Server(config)
     server_thread = threading.Thread(target=server.run, name="Control-Web-Server", daemon=True)
     server_thread.start()

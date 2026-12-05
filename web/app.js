@@ -111,8 +111,6 @@ function applyDisplaySelection() {
   document.querySelectorAll(".monitor-tile").forEach((tile) => {
     tile.hidden = !both && tile.dataset.monitor !== selected;
   });
-  // Ask the laptop to capture only the display(s) currently being viewed.
-  sendSocket({type:"display", monitor:both ? "both" : Number(selected)});
   Object.keys(remoteCursors).forEach((id) => {
     const p = remoteCursors[id];
     setCursorPosition(Number(id), p.x, p.y);

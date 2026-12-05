@@ -15,6 +15,15 @@ if (rememberedToken) {
   $("remember-device").checked = true;
 }
 
+$("toggle-token-visibility").addEventListener("click", () => {
+  const field = $("token");
+  const reveal = field.type === "password";
+  field.type = reveal ? "text" : "password";
+  $("toggle-token-visibility").textContent = reveal ? "Hide" : "Show";
+  $("toggle-token-visibility").setAttribute("aria-label", reveal ? "Hide access token" : "Show access token");
+  $("toggle-token-visibility").setAttribute("aria-pressed", String(reveal));
+});
+
 $("forget-device").addEventListener("click", () => {
   localStorage.removeItem(SAVED_TOKEN_KEY);
   $("token").value = "";

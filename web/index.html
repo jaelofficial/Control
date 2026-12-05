@@ -17,7 +17,10 @@
     <section id="login" class="panel">
       <h2>Connect to your laptop</h2>
       <p>Enter the access token displayed when Control starts on your laptop.</p>
-      <input id="token" type="password" placeholder="Access token" autocomplete="off">
+      <div class="token-input-row">
+        <input id="token" type="password" placeholder="Access token" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <button id="toggle-token-visibility" class="secondary token-toggle" type="button" aria-label="Show access token" aria-pressed="false">Show</button>
+      </div>
       <label class="remember-row"><input id="remember-device" type="checkbox"> Remember this phone (only on your private, locked phone)</label>
       <div class="button-row">
         <button id="connect">Connect</button>

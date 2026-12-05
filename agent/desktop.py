@@ -24,7 +24,7 @@ def app_command() -> str:
     if getattr(sys, "frozen", False):
         return f'"{sys.executable}" --background'
     project_root = Path(__file__).resolve().parent.parent
-    return f'"{sys.executable}" -m agent.desktop --background'
+    return f'"{sys.executable}" "{project_root / "run_control.py"}" --background'
 
 
 def autostart_enabled() -> bool:

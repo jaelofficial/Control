@@ -227,19 +227,44 @@ function attachScreenControls(tile) {
     sendSocket({type:"mouse",action:"right_click",monitor:monitorId,x:p.x,y:p.y});
   });
 
-  // Touch is deliberately click-only. We do not send touch pointer-down,
-  // pointer-move or pointer-up as mouse drag events. Native browser gestures
-  // remain responsible for scrolling and pinch zoom.
-  canvas.addEventListener("click", (event) => {
-    if (event.pointerType !== "touch" && event.detail === 0) return;
-    if (event.pointerType === "mouse" || event.pointerType === "pen") return;
-    const p = screenPoint(event, canvas);
+  // Handle touch separately from mouse/pen. A finger tap sends one click;
+  // a vertical swipe is left to the browser for scrolling and never becomes a drag.
+  let touchStart = null;
+  canvas.addEventListener("touchstart", (event) => {
+    if (event.touches.length !== 1) {
+      touchStart = null;
+      return;
+    }
+    const touch = event.touches[0];
+    touchStart = {x:touch.clientX,y:touch.clientY,moved:false};
+  }, {passive:true});
+
+  canvas.addEventListener("touchmove", (event) => {
+    if (!touchStart || event.touches.length !== 1) {
+      touchStart = null;
+      return;
+    }
+    const touch = event.touches[0];
+    if (Math.hypot(touch.clientX-touchStart.x,touch.clientY-touchStart.y) > 12) {
+      touchStart.moved = true;
+    }
+  }, {passive:true});
+
+  canvas.addEventListener("touchend", (event) => {
+    if (!touchStart) return;
+    const state = touchStart;
+    touchStart = null;
+    if (state.moved || event.changedTouches.length !== 1) return;
+    const touch = event.changedTouches[0];
+    const p = screenPoint(touch, canvas);
     setCursorPosition(monitorId,p.x,p.y);
     sendSocket({type:"mouse",action:"move",monitor:monitorId,x:p.x,y:p.y});
     sendSocket({type:"mouse",action:"click",monitor:monitorId,x:p.x,y:p.y});
-  });
+  }, {passive:true});
 
-  // Mouse and pen retain full drag/select behavior. Ignore touch pointers here.
+  canvas.addEventListener("touchcancel", () => { touchStart = null; }, {passive:true});
+
+  // Mouse and pen retain full drag/select behavior. Touch is excluded above.
   canvas.addEventListener("pointerdown", (event) => {
     if (event.pointerType === "touch") return;
     if (event.button !== 0) return;

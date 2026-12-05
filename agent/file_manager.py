@@ -1,29 +1,56 @@
 from __future__ import annotations
 
+import ctypes
 import os
-import shutil
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
+from send2trash import send2trash
 
 router = APIRouter(prefix="/api/files", tags=["files"])
-ROOT_DIR = Path.home().resolve()
 MAX_UPLOAD_BYTES = 100 * 1024 * 1024
+THIS_PC = "This PC"
+
+
+def available_drives() -> list[dict]:
+    """Return mounted Windows drive roots, like the This PC view in Explorer."""
+    if os.name != "nt":
+        return [{
+            "name": Path("/").anchor or "/",
+            "path": str(Path("/")),
+            "is_dir": True,
+            "size": None,
+            "modified": None,
+        }]
+
+    mask = ctypes.windll.kernel32.GetLogicalDrives()
+    drives = []
+    for index in range(26):
+        if mask & (1 << index):
+            letter = chr(ord("A") + index)
+            drive = Path(f"{letter}:\\")
+            drives.append({
+                "name": f"{letter}:",
+                "path": str(drive),
+                "is_dir": True,
+                "size": None,
+                "modified": None,
+            })
+    return drives
 
 
 def safe_path(raw: str | None) -> Path:
-    candidate = Path(raw).expanduser() if raw else ROOT_DIR
+    """Resolve a user-selected path; Windows ACLs remain the final permission boundary."""
+    candidate = Path(raw).expanduser() if raw else Path.home()
     if not candidate.is_absolute():
-        candidate = ROOT_DIR / candidate
+        candidate = Path.home() / candidate
     try:
-        resolved = candidate.resolve(strict=False)
-        resolved.relative_to(ROOT_DIR)
-    except (OSError, ValueError):
-        raise HTTPException(status_code=403, detail="Access is limited to your Windows user folder")
-    return resolved
+        return candidate.resolve(strict=False)
+    except (OSError, RuntimeError):
+        raise HTTPException(status_code=400, detail="That path could not be resolved")
 
 
 class RenameRequest(BaseModel):
@@ -37,16 +64,18 @@ class DeleteRequest(BaseModel):
 
 @router.get("")
 def list_files(path: str | None = None):
+    if not path or path.strip().lower() in {"this pc", "computer"}:
+        return {"current": THIS_PC, "parent": None, "root": THIS_PC, "items": available_drives()}
+
     folder = safe_path(path)
     if not folder.exists() or not folder.is_dir():
-        raise HTTPException(status_code=404, detail="Folder not found")
+        raise HTTPException(status_code=404, detail="Folder not found or drive is unavailable")
+
     entries = []
     try:
         children = sorted(folder.iterdir(), key=lambda item: (not item.is_dir(), item.name.lower()))
-        for item in children[:500]:
+        for item in children[:1000]:
             try:
-                resolved = item.resolve(strict=False)
-                resolved.relative_to(ROOT_DIR)
                 stat = item.stat()
                 entries.append({
                     "name": item.name,
@@ -55,12 +84,14 @@ def list_files(path: str | None = None):
                     "size": stat.st_size if item.is_file() else None,
                     "modified": stat.st_mtime,
                 })
-            except (OSError, ValueError):
+            except (OSError, PermissionError):
+                # Explorer skips entries the current Windows account cannot inspect.
                 continue
     except PermissionError:
         raise HTTPException(status_code=403, detail="Windows denied access to this folder")
-    return {"current": str(folder), "parent": str(folder.parent) if folder != ROOT_DIR else None,
-            "root": str(ROOT_DIR), "items": entries}
+
+    parent = str(folder.parent) if folder.parent != folder else THIS_PC
+    return {"current": str(folder), "parent": parent, "root": THIS_PC, "items": entries}
 
 
 @router.get("/download")
@@ -79,7 +110,7 @@ async def upload_file(path: Annotated[str, Form()], file: Annotated[UploadFile, 
     filename = Path(file.filename or "upload").name
     if filename in {"", ".", ".."}:
         raise HTTPException(status_code=400, detail="Invalid filename")
-    destination = safe_path(str(folder / filename))
+    destination = folder / filename
     if destination.exists():
         raise HTTPException(status_code=409, detail="A file with that name already exists")
     temp_path = destination.with_name(destination.name + ".control-upload")
@@ -111,7 +142,9 @@ def rename_file(request: RenameRequest):
     name = Path(request.new_name).name
     if name != request.new_name or name in {"", ".", ".."}:
         raise HTTPException(status_code=400, detail="Enter a valid name without folder separators")
-    destination = safe_path(str(source.with_name(name)))
+    if source.parent == source:
+        raise HTTPException(status_code=403, detail="A drive root cannot be renamed")
+    destination = source.with_name(name)
     if destination.exists():
         raise HTTPException(status_code=409, detail="An item with that name already exists")
     try:
@@ -124,15 +157,13 @@ def rename_file(request: RenameRequest):
 @router.post("/delete")
 def delete_file(request: DeleteRequest):
     target = safe_path(request.path)
-    if target == ROOT_DIR:
-        raise HTTPException(status_code=403, detail="The user folder itself cannot be deleted")
+    if target.parent == target:
+        raise HTTPException(status_code=403, detail="A drive root cannot be deleted")
     if not target.exists():
         raise HTTPException(status_code=404, detail="Item not found")
     try:
-        if target.is_dir():
-            shutil.rmtree(target)
-        else:
-            target.unlink()
+        # Send items to the Windows Recycle Bin so they can be restored.
+        send2trash(str(target))
     except OSError:
-        raise HTTPException(status_code=400, detail="Windows could not delete this item")
-    return {"ok": True}
+        raise HTTPException(status_code=400, detail="Windows could not move this item to the Recycle Bin")
+    return {"ok": True, "recycled": True}

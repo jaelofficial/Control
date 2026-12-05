@@ -60,3 +60,22 @@ The intended remote design is a secure peer connection with a small managed sign
 Control is intended for transparent, authorized access to the owner's own computer. It will not hide its process, disable security software, or bypass Microsoft Defender. The eventual installer should be transparent, signed where practical, and easy to uninstall.
 
 This is an experimental development build, not yet a hardened remote-access product. Screen performance depends on the laptop, display resolution, browser and network. The stream currently targets up to 15 FPS; actual performance may be lower.
+
+## Windows background application (first packaged build)
+
+Control now includes a Windows system-tray launcher. It runs the local web agent in the background, provides **Open Control** and **Show connection details** from its tray menu, and lets you enable or disable **Start with Windows**. It remains a normal user-session app because screen capture, keyboard and mouse control need the signed-in desktop; it is not installed as a Windows service.
+
+### Build the Windows app
+
+On Windows, from the project folder in Git Bash:
+
+```bash
+source .venv/Scripts/activate
+python -m pip install -r requirements.txt
+python -m pip install pyinstaller
+python -m PyInstaller --noconfirm --clean --windowed --name Control --add-data "web;web" run_control.py
+```
+
+This creates `dist/Control/Control.exe` and its supporting files. Install Inno Setup, open `installer/Control.iss`, and compile it to create the Windows setup installer. The installer creates a Start Menu shortcut; the app's tray menu controls automatic startup.
+
+The first packaged build still serves the phone interface over the local network only. Internet access between different networks, secure pairing and a managed signaling service are separate features and are not enabled by this installer. Keep the app updated and do not expose port 8765 directly to the public internet.

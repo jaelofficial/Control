@@ -235,21 +235,15 @@ async def remote_socket(websocket: WebSocket):
     await websocket.send_text(json.dumps({"type": "ready", "width": width, "height": height,
                                           "monitors": monitors, "fps_target": 15}))
 
-    selected_monitor_ids = {0}
-
     async def stream_screen():
         loop = asyncio.get_running_loop()
         while True:
             started = loop.time()
-            # Display geometry is cached for this connection; refresh by reconnecting
-            # after changing Windows display settings.
+            # Keep every detected display updated. The phone UI decides which
+            # display is visible; this avoids a display-switch command race.
             cursor_x, cursor_y = pyautogui.position()
-            selected = sorted(
-                index for index in selected_monitor_ids
-                if 0 <= index < len(monitors)
-            ) or [0]
-            frames = await asyncio.to_thread(capture_selected_jpegs, selected)
-            for index, frame in zip(selected, frames):
+            frames = await asyncio.to_thread(capture_all_jpegs, len(monitors))
+            for index, frame in enumerate(frames):
                 monitor = monitors[index]
                 await websocket.send_text(json.dumps({"type": "frame", "monitor": index}))
                 await websocket.send_bytes(frame)
@@ -279,16 +273,6 @@ async def remote_socket(websocket: WebSocket):
                     perform_mouse(message)
                 elif kind == "keyboard":
                     await asyncio.to_thread(perform_keyboard, message)
-                elif kind == "display":
-                    requested = message.get("monitor", 0)
-                    if requested == "both":
-                        selected_monitor_ids.clear()
-                        selected_monitor_ids.update(range(len(monitors)))
-                    else:
-                        index = int(requested)
-                        if 0 <= index < len(monitors):
-                            selected_monitor_ids.clear()
-                            selected_monitor_ids.add(index)
             except (ValueError, TypeError, KeyError):
                 await websocket.send_text(json.dumps({"type": "error", "message": "Unsupported control command"}))
 

@@ -144,7 +144,7 @@ function connectSocket() {
         tile.querySelector(".screen-hint").hidden = true;
       }
       bitmap.close();
-      $("stream-status").textContent = "Live screen · approx. 10 FPS";
+      $("stream-status").textContent = "Live screen · target up to 15 FPS";
     } catch (error) {
       console.error("Could not display screen frame", error);
     }

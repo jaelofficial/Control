@@ -125,7 +125,70 @@ def connection_details() -> str:
 
 def show_details(icon, item) -> None:
     if sys.platform == "win32":
-        ctypes.windll.user32.MessageBoxW(0, connection_details(), "Control — Connection details", 0x40)
+        # A native, selectable token field with a dedicated Copy button is
+        # easier to use than a MessageBox, whose text cannot be selected.
+        import tkinter as tk
+        from tkinter import ttk
+
+        details = connection_details()
+        root = tk.Tk()
+        root.title("Control — Connection details")
+        root.resizable(False, False)
+        root.attributes("-topmost", True)
+
+        container = ttk.Frame(root, padding=16)
+        container.grid(row=0, column=0, sticky="nsew")
+        ttk.Label(container, text="Control is running in the background.").grid(
+            row=0, column=0, columnspan=2, sticky="w", pady=(0, 10)
+        )
+        ttk.Label(container, text=f"Device name: {DEVICE_NAME}").grid(
+            row=1, column=0, columnspan=2, sticky="w"
+        )
+        ttk.Label(container, text=f"Device ID: {DEVICE_ID}").grid(
+            row=2, column=0, columnspan=2, sticky="w", pady=(0, 10)
+        )
+        ttk.Label(container, text=f"This laptop: {LOCAL_URL}").grid(
+            row=3, column=0, columnspan=2, sticky="w"
+        )
+        ttk.Label(container, text="Phone on the same trusted Wi-Fi:").grid(
+            row=4, column=0, columnspan=2, sticky="w", pady=(0, 4)
+        )
+        row = 5
+        for address in sorted({
+            item[4][0]
+            for item in socket.getaddrinfo(socket.gethostname(), None)
+            if ":" not in item[4][0] and not item[4][0].startswith("127.")
+        }):
+            ttk.Label(container, text=f"http://{address}:{PORT}").grid(
+                row=row, column=0, columnspan=2, sticky="w"
+            )
+            row += 1
+
+        ttk.Label(container, text="Access token:").grid(
+            row=row, column=0, columnspan=2, sticky="w", pady=(12, 4)
+        )
+        token_entry = ttk.Entry(container, width=58)
+        token_entry.insert(0, TOKEN)
+        token_entry.configure(state="readonly")
+        token_entry.grid(row=row + 1, column=0, sticky="ew", padx=(0, 8))
+
+        status = tk.StringVar(value="Keep this token private.")
+        def copy_token() -> None:
+            root.clipboard_clear()
+            root.clipboard_append(TOKEN)
+            root.update()
+            status.set("Access token copied.")
+
+        ttk.Button(container, text="Copy token", command=copy_token).grid(
+            row=row + 1, column=1, sticky="ew"
+        )
+        ttk.Label(container, textvariable=status).grid(
+            row=row + 2, column=0, columnspan=2, sticky="w", pady=(8, 0)
+        )
+        token_entry.bind("<Control-a>", lambda event: (token_entry.selection_range(0, "end"), "break"))
+        root.bind("<Escape>", lambda event: root.destroy())
+        root.protocol("WM_DELETE_WINDOW", root.destroy)
+        root.mainloop()
     else:
         icon.notify(connection_details(), "Control")
 

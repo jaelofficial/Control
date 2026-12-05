@@ -290,7 +290,7 @@ async function browseFiles(path) {
     if (data.parent) {
       const up = document.createElement("button");
       up.className = "file-entry secondary";
-      up.textContent = "⬆ .. (Parent folder)";
+      up.textContent = data.parent === "This PC" ? "⬆ This PC" : "⬆ .. (Parent folder)";
       up.addEventListener("click", () => browseFiles(data.parent));
       list.appendChild(up);
     }
@@ -330,7 +330,7 @@ async function browseFiles(path) {
       remove.className = "danger small-danger";
       remove.textContent = "Delete";
       remove.addEventListener("click", async () => {
-        if (!confirm("Permanently delete " + item.name + "?")) return;
+        if (!confirm("Move " + item.name + " to the Windows Recycle Bin?")) return;
         try {
           await api("/api/files/delete", {path:item.path});
           await browseFiles(data.current);
@@ -339,7 +339,7 @@ async function browseFiles(path) {
       row.appendChild(remove);
       list.appendChild(row);
     }
-    $("file-status").textContent = data.items.length + " item(s). Access is restricted to your Windows user folder.";
+    $("file-status").textContent = data.items.length + " item(s). Windows permissions determine which locations you can access.";
   } catch (error) { $("file-status").textContent = error.message; }
 }
 

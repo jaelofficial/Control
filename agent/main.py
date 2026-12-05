@@ -16,6 +16,8 @@ import mss
 import pyautogui
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
+import pyperclip
+from .file_manager import router as file_router
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from PIL import Image
@@ -24,11 +26,12 @@ ROOT = Path(__file__).resolve().parent.parent
 WEB_DIR = ROOT / "web"
 TOKEN = os.environ.get("CONTROL_TOKEN") or secrets.token_urlsafe(24)
 
-app = FastAPI(title="Control Agent", version="0.2.0")
+app = FastAPI(title="Control Agent", version="0.3.0")
 pyautogui.FAILSAFE = True
 pyautogui.PAUSE = 0.005
 
 app.mount("/assets", StaticFiles(directory=WEB_DIR), name="assets")
+app.include_router(file_router, dependencies=[Depends(require_token)])
 
 
 def require_token(x_control_token: str | None = Header(default=None)) -> None:
@@ -62,19 +65,28 @@ def screen_size() -> tuple[int, int]:
 _MONITOR_CACHE: list[dict] = []
 
 
+def encode_frame(capture, monitor: dict) -> bytes:
+    shot = capture.grab(monitor)
+    image = Image.frombytes("RGB", shot.size, shot.rgb)
+    image.thumbnail((1440, 900), Image.Resampling.BILINEAR)
+    buffer = io.BytesIO()
+    image.save(buffer, format="JPEG", quality=52, optimize=False)
+    return buffer.getvalue()
+
+
 def capture_jpeg(monitor_index: int = 0) -> bytes:
     with mss.mss() as capture:
         monitors = capture.monitors[1:]
         if monitor_index < 0 or monitor_index >= len(monitors):
             raise ValueError("Display is no longer available")
-        monitor = monitors[monitor_index]
-        shot = capture.grab(monitor)
-        image = Image.frombytes("RGB", shot.size, shot.rgb)
-        # Faster resampling and JPEG encoding reduce CPU time per frame.
-        image.thumbnail((1600, 1000), Image.Resampling.BILINEAR)
-        buffer = io.BytesIO()
-        image.save(buffer, format="JPEG", quality=55, optimize=False)
-        return buffer.getvalue()
+        return encode_frame(capture, monitors[monitor_index])
+
+
+def capture_all_jpegs(monitor_count: int) -> list[bytes]:
+    # Reuse one MSS capture session for all displays in each frame cycle.
+    with mss.mss() as capture:
+        available = capture.monitors[1:]
+        return [encode_frame(capture, available[i]) for i in range(min(monitor_count, len(available)))]
 
 
 def perform_mouse(command: dict) -> None:
@@ -198,9 +210,9 @@ async def remote_socket(websocket: WebSocket):
             # Display geometry is cached for this connection; refresh by reconnecting
             # after changing Windows display settings.
             cursor_x, cursor_y = pyautogui.position()
-            for monitor in monitors:
+            frames = await asyncio.to_thread(capture_all_jpegs, len(monitors))
+            for monitor, frame in zip(monitors, frames):
                 index = monitor["id"]
-                frame = await asyncio.to_thread(capture_jpeg, index)
                 await websocket.send_text(json.dumps({"type": "frame", "monitor": index}))
                 await websocket.send_bytes(frame)
                 inside = (monitor["left"] <= cursor_x < monitor["left"] + monitor["width"] and
@@ -252,6 +264,27 @@ def keyboard(command: KeyboardAction):
         perform_keyboard(command.model_dump())
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True}
+
+
+class ClipboardText(BaseModel):
+    text: str = Field(max_length=10000)
+
+
+@app.get("/api/clipboard", dependencies=[Depends(require_token)])
+def get_clipboard():
+    try:
+        return {"text": pyperclip.paste()}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="Could not read the Windows clipboard") from exc
+
+
+@app.post("/api/clipboard", dependencies=[Depends(require_token)])
+def set_clipboard(payload: ClipboardText):
+    try:
+        pyperclip.copy(payload.text)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="Could not update the Windows clipboard") from exc
     return {"ok": True}
 
 

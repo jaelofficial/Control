@@ -27,5 +27,10 @@ Source: "..\dist\Control\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdi
 Name: "{group}\Control"; Filename: "{app}\{#MyAppExeName}"
 Name: "{autodesktop}\Control"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
+[Registry]
+; Start Control automatically for this Windows user after sign-in.
+; The app remains a normal desktop process so screen capture works in the signed-in session.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Control"; ValueData: """{app}\{#MyAppExeName}"" --background"; Flags: uninsdeletevalue
+
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch Control"; Flags: postinstall nowait skipifsilent

@@ -8,6 +8,20 @@ let remoteCursors = {};
 let lastMoveSentAt = 0;
 const MOUSE_MOVE_INTERVAL = 1000 / 30;
 const $ = (id) => document.getElementById(id);
+const SAVED_TOKEN_KEY = "control.savedAccessToken";
+const rememberedToken = localStorage.getItem(SAVED_TOKEN_KEY);
+if (rememberedToken) {
+  $("token").value = rememberedToken;
+  $("remember-device").checked = true;
+}
+
+$("forget-device").addEventListener("click", () => {
+  localStorage.removeItem(SAVED_TOKEN_KEY);
+  $("token").value = "";
+  $("remember-device").checked = false;
+  token = "";
+  $("login-error").textContent = "Saved access removed from this phone.";
+});
 
 function setConnected(connected) {
   $("connection").textContent = connected ? "Connected" : "Offline";
@@ -167,6 +181,11 @@ $("connect").addEventListener("click", async () => {
   try {
     await api("/api/status");
     await api("/api/screen");
+    if ($("remember-device").checked) {
+      localStorage.setItem(SAVED_TOKEN_KEY, token);
+    } else {
+      localStorage.removeItem(SAVED_TOKEN_KEY);
+    }
     setConnected(true);
     $("login-error").textContent = "";
     connectSocket();
@@ -400,7 +419,7 @@ $("disconnect").onclick = () => {
   if (socket) socket.close();
   socket = null;
   token = "";
-  $("token").value = "";
+  $("token").value = localStorage.getItem(SAVED_TOKEN_KEY) || "";
   $("typing").value = "";
   $("screen-grid").innerHTML = "";
   monitors = [];

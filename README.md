@@ -41,7 +41,7 @@ Control is a personal remote-desktop project for controlling your own Windows la
 
 The first start creates a persistent access credential in the current Windows user's application data folder and prints it in the terminal. Later starts reuse the same credential. Keep it private.
 
-Open the laptop's local network address from your phone, enter the credential once, and connect. The current browser development UI does not yet have the final one-time device-pairing flow.
+Open the laptop's local network address from your phone, enter the credential, and connect. You can select **Remember this phone** to keep the credential in that browser's local storage, so you do not have to type it on every visit. Only enable this on your own locked phone; use **Forget saved access** to remove it. This is a convenience feature, not the final one-time pairing and revocation system.
 
 ## File access and Windows permissions
 

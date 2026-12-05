@@ -24,7 +24,26 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB_DIR = ROOT / "web"
-TOKEN = os.environ.get("CONTROL_TOKEN") or secrets.token_urlsafe(24)
+def load_or_create_token() -> str:
+    """Keep the local development credential stable across agent restarts."""
+    app_data = os.environ.get("APPDATA")
+    state_dir = Path(app_data) / "Control" if app_data else Path.home() / ".control"
+    token_file = state_dir / "access.token"
+    try:
+        existing = token_file.read_text(encoding="utf-8").strip()
+        if existing:
+            return existing
+    except FileNotFoundError:
+        pass
+    state_dir.mkdir(parents=True, exist_ok=True)
+    token = secrets.token_urlsafe(32)
+    token_file.write_text(token, encoding="utf-8")
+    if os.name != "nt":
+        token_file.chmod(0o600)
+    return token
+
+
+TOKEN = os.environ.get("CONTROL_TOKEN") or load_or_create_token()
 
 app = FastAPI(title="Control Agent", version="0.3.0")
 pyautogui.FAILSAFE = True
@@ -89,6 +108,17 @@ def capture_all_jpegs(monitor_count: int) -> list[bytes]:
     with mss.mss() as capture:
         available = capture.monitors[1:]
         return [encode_frame(capture, available[i]) for i in range(min(monitor_count, len(available)))]
+
+
+def capture_selected_jpegs(monitor_indices: list[int]) -> list[bytes]:
+    # Capture only the displays currently requested by the phone.
+    with mss.mss() as capture:
+        available = capture.monitors[1:]
+        return [
+            encode_frame(capture, available[index])
+            for index in monitor_indices
+            if 0 <= index < len(available)
+        ]
 
 
 def perform_mouse(command: dict) -> None:
@@ -176,7 +206,7 @@ def monitor_info() -> list[dict]:
     return _MONITOR_CACHE
 
 
-@app.get("/api/status")
+@app.get("/api/status", dependencies=[Depends(require_token)])
 def status():
     width, height = screen_size()
     return {"online": True, "platform": sys.platform, "screen": {"width": width, "height": height},
@@ -205,6 +235,8 @@ async def remote_socket(websocket: WebSocket):
     await websocket.send_text(json.dumps({"type": "ready", "width": width, "height": height,
                                           "monitors": monitors, "fps_target": 15}))
 
+    selected_monitor_ids = {0}
+
     async def stream_screen():
         loop = asyncio.get_running_loop()
         while True:
@@ -212,9 +244,13 @@ async def remote_socket(websocket: WebSocket):
             # Display geometry is cached for this connection; refresh by reconnecting
             # after changing Windows display settings.
             cursor_x, cursor_y = pyautogui.position()
-            frames = await asyncio.to_thread(capture_all_jpegs, len(monitors))
-            for monitor, frame in zip(monitors, frames):
-                index = monitor["id"]
+            selected = sorted(
+                index for index in selected_monitor_ids
+                if 0 <= index < len(monitors)
+            ) or [0]
+            frames = await asyncio.to_thread(capture_selected_jpegs, selected)
+            for index, frame in zip(selected, frames):
+                monitor = monitors[index]
                 await websocket.send_text(json.dumps({"type": "frame", "monitor": index}))
                 await websocket.send_bytes(frame)
                 inside = (monitor["left"] <= cursor_x < monitor["left"] + monitor["width"] and
@@ -243,6 +279,16 @@ async def remote_socket(websocket: WebSocket):
                     perform_mouse(message)
                 elif kind == "keyboard":
                     await asyncio.to_thread(perform_keyboard, message)
+                elif kind == "display":
+                    requested = message.get("monitor", 0)
+                    if requested == "both":
+                        selected_monitor_ids.clear()
+                        selected_monitor_ids.update(range(len(monitors)))
+                    else:
+                        index = int(requested)
+                        if 0 <= index < len(monitors):
+                            selected_monitor_ids.clear()
+                            selected_monitor_ids.add(index)
             except (ValueError, TypeError, KeyError):
                 await websocket.send_text(json.dumps({"type": "error", "message": "Unsupported control command"}))
 
@@ -316,7 +362,7 @@ def print_connection_info() -> None:
     addresses = sorted({item[4][0] for item in socket.getaddrinfo(hostname, None) if ":" not in item[4][0]})
     print("\n=== CONTROL AGENT ===")
     print(f"Access token: {TOKEN}")
-    print("Open one of these addresses on your phone (same Wi-Fi or Tailscale):")
+    print("Open one of these addresses on your phone for local-network testing:")
     for address in addresses:
         print(f"  http://{address}:8765")
     print("Stream target: 15 FPS per display (actual rate depends on capture/network speed).")

@@ -117,7 +117,7 @@ def connection_details() -> str:
     ]
     lines.extend(f"http://{address}:{PORT}" for address in addresses)
     lines.extend(["", "Access token:", TOKEN, "", "Keep this token private."])
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 def show_details(icon, item) -> None:

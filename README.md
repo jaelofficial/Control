@@ -8,7 +8,7 @@ Control is a personal remote-desktop project for controlling your own Windows la
 - Token-protected HTTP API and authenticated WebSocket session
 - Screen streaming with multi-monitor support
 - Choose one display or view both displays side by side
-- The agent captures only the display(s) currently selected by the phone to reduce unnecessary traffic
+- The agent keeps all detected displays updated so switching between screens is immediate
 - Touch-based mouse control, keyboard input and shortcuts
 - File manager starts at **This PC** and lists available Windows drives
 - Upload, download, rename and move items to the Windows Recycle Bin

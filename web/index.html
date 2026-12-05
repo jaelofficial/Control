@@ -66,6 +66,32 @@
       </div>
 
       <div class="panel controls">
+        <h2>File manager</h2>
+        <p>Browse files inside your Windows user folder. Upload from your phone, download, rename or delete items.</p>
+        <div class="file-toolbar">
+          <input id="file-path" type="text" placeholder="Folder path (leave blank for your user folder)">
+          <button id="file-browse" class="secondary">Browse</button>
+        </div>
+        <div class="file-toolbar">
+          <input id="file-upload" type="file">
+          <button id="file-upload-button">Upload to folder</button>
+        </div>
+        <p id="file-status" class="muted" aria-live="polite"></p>
+        <div id="file-list" class="file-list"></div>
+      </div>
+
+      <div class="panel controls">
+        <h2>Clipboard sharing</h2>
+        <p>Send text to your laptop clipboard or read text currently copied on the laptop.</p>
+        <textarea id="clipboard-text" rows="3" placeholder="Text to send to laptop…"></textarea>
+        <div class="button-row">
+          <button id="clipboard-send">Copy to laptop</button>
+          <button id="clipboard-read" class="secondary">Read laptop clipboard</button>
+        </div>
+        <p id="clipboard-status" class="muted" aria-live="polite"></p>
+      </div>
+
+      <div class="panel controls">
         <h2>Open a file, folder or application</h2>
         <input id="target" type="text" placeholder="Example: C:\Users\You\Documents">
         <button id="open-target">Open on laptop</button>

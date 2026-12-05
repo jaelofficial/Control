@@ -18,13 +18,43 @@ HOST = "0.0.0.0"
 PORT = 8765
 LOCAL_URL = f"http://127.0.0.1:{PORT}"
 APP_NAME = "Control"
+_MUTEX_NAME = r"Local\Control.RemoteDesktopAgent"
+_instance_mutex = None
+
+
+def acquire_single_instance() -> bool:
+    """Keep one Control instance per Windows login session."""
+    global _instance_mutex
+
+    if sys.platform != "win32":
+        return True
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
+    kernel32.CreateMutexW.restype = ctypes.c_void_p
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    kernel32.CloseHandle.restype = ctypes.c_bool
+
+    handle = kernel32.CreateMutexW(None, False, _MUTEX_NAME)
+    if not handle:
+        raise ctypes.WinError(ctypes.get_last_error())
+
+    if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
+        kernel32.CloseHandle(handle)
+        return False
+
+    # Keep the handle open for the lifetime of the process. Windows releases
+    # the named mutex automatically when this process exits.
+    _instance_mutex = handle
+    return True
 
 
 def app_command() -> str:
     if getattr(sys, "frozen", False):
         return f'"{sys.executable}" --background'
     project_root = Path(__file__).resolve().parent.parent
-    return f'"{sys.executable}" "{project_root / "run_control.py"}" --background'
+    pythonw = Path(sys.executable).with_name("pythonw.exe")
+    return f'"{pythonw}" "{project_root / "run_control.py"}" --background'
 
 
 def autostart_enabled() -> bool:
@@ -97,6 +127,9 @@ def open_control(icon, item) -> None:
 
 
 def main() -> None:
+    if not acquire_single_instance():
+        return
+
     config = uvicorn.Config(app, host=HOST, port=PORT, log_level="warning", access_log=False)
     server = uvicorn.Server(config)
     server_thread = threading.Thread(target=server.run, name="Control-Web-Server", daemon=True)

@@ -31,12 +31,14 @@ pyautogui.FAILSAFE = True
 pyautogui.PAUSE = 0.005
 
 app.mount("/assets", StaticFiles(directory=WEB_DIR), name="assets")
-app.include_router(file_router, dependencies=[Depends(require_token)])
 
 
 def require_token(x_control_token: str | None = Header(default=None)) -> None:
     if not x_control_token or not secrets.compare_digest(x_control_token, TOKEN):
         raise HTTPException(status_code=401, detail="Invalid or missing access token")
+
+
+app.include_router(file_router, dependencies=[Depends(require_token)])
 
 
 class MouseAction(BaseModel):

@@ -35,11 +35,16 @@ def acquire_single_instance() -> bool:
     kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
     kernel32.CloseHandle.restype = ctypes.c_bool
 
+    # CreateMutex only sets this error when the named mutex already exists.
+    # Clear any stale error from an earlier Windows API call first.
+    ctypes.set_last_error(0)
     handle = kernel32.CreateMutexW(None, False, _MUTEX_NAME)
-    if not handle:
-        raise ctypes.WinError(ctypes.get_last_error())
+    error = ctypes.get_last_error()
 
-    if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
+    if not handle:
+        raise ctypes.WinError(error)
+
+    if error == 183:  # ERROR_ALREADY_EXISTS
         kernel32.CloseHandle(handle)
         return False
 
@@ -112,7 +117,7 @@ def connection_details() -> str:
     ]
     lines.extend(f"http://{address}:{PORT}" for address in addresses)
     lines.extend(["", "Access token:", TOKEN, "", "Keep this token private."])
-    return "\n".join(lines)
+    return "\\n".join(lines)
 
 
 def show_details(icon, item) -> None:

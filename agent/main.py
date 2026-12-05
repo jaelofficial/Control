@@ -342,6 +342,11 @@ async def unexpected_error(request: Request, exc: Exception):
 
 
 def print_connection_info() -> None:
+    # pythonw.exe and Task Scheduler launches have no attached console.
+    # The tray menu exposes connection details in that mode.
+    if sys.stdout is None:
+        return
+
     hostname = socket.gethostname()
     addresses = sorted({item[4][0] for item in socket.getaddrinfo(hostname, None) if ":" not in item[4][0]})
     print("\n=== CONTROL AGENT ===")

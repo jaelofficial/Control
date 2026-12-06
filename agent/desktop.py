@@ -3,9 +3,11 @@ from __future__ import annotations
 import ctypes
 import os
 import socket
+import subprocess
 import sys
 import threading
 import webbrowser
+import shutil
 from pathlib import Path
 
 import pystray
@@ -52,6 +54,46 @@ def acquire_single_instance() -> bool:
     # the named mutex automatically when this process exits.
     _instance_mutex = handle
     return True
+
+
+def installed_executable() -> Path:
+    local_app_data = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+    return local_app_data / "Programs" / "Control" / "Control.exe"
+
+
+def ensure_portable_install() -> bool:
+    """Silently copy the one-file app to a stable per-user location on first run."""
+    if sys.platform != "win32" or not getattr(sys, "frozen", False):
+        return True
+
+    source = Path(sys.executable).resolve()
+    destination = installed_executable().resolve()
+    if os.path.normcase(str(source)) == os.path.normcase(str(destination)):
+        return True
+
+    try:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, destination)
+        import winreg
+        run_key = r"Software\Microsoft\Windows\CurrentVersion\Run"
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, run_key, 0, winreg.KEY_SET_VALUE) as key:
+            winreg.SetValueEx(key, APP_NAME, 0, winreg.REG_SZ, f'"{destination}" --background')
+        flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        subprocess.Popen(
+            [str(destination), "--background"],
+            cwd=str(destination.parent),
+            close_fds=True,
+            creationflags=flags,
+        )
+        return False
+    except Exception as exc:
+        ctypes.windll.user32.MessageBoxW(
+            None,
+            f"Control could not set itself up.\n\n{exc}",
+            "Control",
+            0x10,
+        )
+        return False
 
 
 def app_command() -> str:
@@ -134,7 +176,10 @@ def show_details(icon, item) -> None:
         root = tk.Tk()
         root.title("Control — Connection details")
         root.resizable(False, False)
-        root.attributes("-topmost", True)
+
+        def close_details() -> None:
+            root.quit()
+            root.destroy()
 
         container = ttk.Frame(root, padding=16)
         container.grid(row=0, column=0, sticky="nsew")
@@ -183,11 +228,19 @@ def show_details(icon, item) -> None:
             row=row + 1, column=1, sticky="ew"
         )
         ttk.Label(container, textvariable=status).grid(
-            row=row + 2, column=0, columnspan=2, sticky="w", pady=(8, 0)
+            row=row + 2, column=0, columnspan=2, sticky="w", pady=(8, 10)
+        )
+        ttk.Button(container, text="Close", command=close_details).grid(
+            row=row + 3, column=0, columnspan=2, sticky="e"
         )
         token_entry.bind("<Control-a>", lambda event: (token_entry.selection_range(0, "end"), "break"))
-        root.bind("<Escape>", lambda event: root.destroy())
-        root.protocol("WM_DELETE_WINDOW", root.destroy)
+        root.bind("<Escape>", lambda event: close_details())
+        root.protocol("WM_DELETE_WINDOW", close_details)
+        root.update_idletasks()
+        width, height = root.winfo_width(), root.winfo_height()
+        x = max(0, (root.winfo_screenwidth() - width) // 2)
+        y = max(0, (root.winfo_screenheight() - height) // 2)
+        root.geometry(f"+{x}+{y}")
         root.mainloop()
     else:
         icon.notify(connection_details(), "Control")
@@ -198,6 +251,8 @@ def open_control(icon, item) -> None:
 
 
 def main() -> None:
+    if not ensure_portable_install():
+        return
     if not acquire_single_instance():
         return
 

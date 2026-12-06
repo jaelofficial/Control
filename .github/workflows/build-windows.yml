@@ -30,21 +30,13 @@ jobs:
           python -m pip install -r requirements.txt
           python -m pip install pyinstaller
 
-      - name: Package Control
+      - name: Package standalone Control executable
         run: |
-          python -m PyInstaller --noconfirm --clean --windowed --name Control --add-data "web;web" run_control.py
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name Control --add-data "web;web" run_control.py
 
-      - name: Install Inno Setup
-        run: choco install innosetup --yes --no-progress
-
-      - name: Build installer
-        shell: cmd
-        run: |
-          "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" installer\Control.iss
-
-      - name: Upload Windows installer
+      - name: Upload standalone Windows executable
         uses: actions/upload-artifact@v4
         with:
-          name: Control-Windows-Installer
-          path: installer-output/Control-Setup.exe
+          name: Control-Windows-EXE
+          path: dist/Control.exe
           if-no-files-found: error

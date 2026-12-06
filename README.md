@@ -17,17 +17,19 @@ Control is a personal remote-desktop application for controlling your own Window
 - A persistent access credential and unique device ID generated automatically for each installation
 - Installer configures Control to start automatically when the Windows user signs in
 
-## Windows installation
+## Windows: single-file EXE
 
-1. Download `Control-Setup.exe` from the project's official release/download page.
-2. Open the downloaded installer and follow the setup instructions. Windows and browsers require the user to launch downloaded installers; downloading an EXE does not run it automatically.
-3. After installation, Control starts and appears in the Windows notification area/system tray.
-4. Control is configured to start automatically each time that Windows user signs in. The user can change this from the tray menu using **Start with Windows**.
-5. The first launch automatically creates a unique device ID and a strong access token in the current Windows user's application data folder:
+1. Download `Control.exe` from the latest successful GitHub Actions run's **Control-Windows-EXE** artifact.
+2. Close any older Control instance, then double-click `Control.exe`.
+3. On first launch, Control silently copies itself to `%LOCALAPPDATA%\Programs\Control\Control.exe`, starts from that location, and configures itself to start automatically when the current Windows user signs in. There is no setup wizard and no Python installation required.
+4. Control runs in the background and appears in the Windows notification area/system tray. Use the tray menu to open Control, show connection details, change the startup setting, or exit.
+5. The first launch creates a unique device ID and a strong access token in the current Windows user's application data folder:
    - `%APPDATA%\Control\device.id`
    - `%APPDATA%\Control\access.token`
 
-The identity and access token persist across restarts and are not regenerated every time Control opens. Keep the access token private. Use **Show connection details** in the Control system-tray menu to view the device name, device ID, local addresses and access token.
+The device ID and access token persist across restarts and app updates. Do not delete this data folder unless you intentionally want to reset the device identity and token. Keep the access token private. Use **Show connection details** in the Control system-tray menu to view the device name, device ID, local addresses and access token.
+
+To update Control, exit the running app, then double-click the newly downloaded EXE. It replaces the per-user copy and starts the updated version. If Windows Smart App Control or Defender warns about an unsigned build, do not disable security protections; this experimental build is not yet code-signed.
 
 ## Connecting from a phone (current LAN version)
 
@@ -83,7 +85,9 @@ Control is intended for transparent, authorized access to the owner's own comput
 
 This is an experimental development build, not yet a hardened remote-access product. Screen performance depends on the laptop, display resolution, browser and network. The stream currently targets up to 15 FPS; actual performance may be lower.
 
-## Building the Windows installer
+## Building the standalone Windows EXE
+
+Build Windows executables on Windows (for example, through the repository's Windows GitHub Actions runner). PyInstaller does not cross-compile: build a separate executable on each target operating system.
 
 On Windows, from the project folder in Git Bash:
 
@@ -91,7 +95,7 @@ On Windows, from the project folder in Git Bash:
 source .venv/Scripts/activate
 python -m pip install -r requirements.txt
 python -m pip install pyinstaller
-python -m PyInstaller --noconfirm --clean --windowed --name Control --add-data "web;web" run_control.py
+python -m PyInstaller --noconfirm --clean --onefile --windowed --name Control --add-data "web;web" run_control.py
 ```
 
-This creates `dist/Control/Control.exe` and its supporting files. Install Inno Setup and compile `installer/Control.iss` to create `Control-Setup.exe`. The installer creates a Start Menu shortcut and configures automatic startup at Windows sign-in.
+This produces one self-contained file: `dist/Control.exe`. It includes the Python runtime, installed dependencies, and web interface assets. The first run silently copies the EXE into the current user's local Programs folder so Windows startup can launch it from a stable path.

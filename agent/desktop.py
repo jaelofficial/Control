@@ -11,6 +11,7 @@ import shutil
 from pathlib import Path
 
 import pystray
+import pyperclip
 import uvicorn
 from PIL import Image, ImageDraw
 
@@ -219,10 +220,15 @@ def show_details(icon, item) -> None:
 
         status = tk.StringVar(value="Keep this token private.")
         def copy_token() -> None:
-            root.clipboard_clear()
-            root.clipboard_append(TOKEN)
-            root.update()
-            status.set("Access token copied.")
+            try:
+                # pyperclip uses the native Windows clipboard API and works
+                # reliably from the tray callback thread as well as Tk's UI.
+                pyperclip.copy(TOKEN)
+                if pyperclip.paste() != TOKEN:
+                    raise RuntimeError("Windows did not confirm the copied token.")
+                status.set("Access token copied. Paste it into your phone.")
+            except Exception as exc:
+                status.set(f"Could not copy token: {exc}")
 
         ttk.Button(container, text="Copy token", command=copy_token).grid(
             row=row + 1, column=1, sticky="ew"

@@ -236,8 +236,8 @@ function attachScreenControls(tile) {
     sendSocket({type:"mouse",action:"right_click",monitor:monitorId,x:p.x,y:p.y});
   });
 
-  // Handle touch separately from mouse/pen. A finger tap sends one click;
-  // a vertical swipe is left to the browser for scrolling and never becomes a drag.
+  // Touch taps click; finger movement updates the remote cursor. Keep the
+  // listeners passive so the browser can still handle native page scrolling.
   let touchStart = null;
   canvas.addEventListener("touchstart", (event) => {
     if (event.touches.length !== 1) {
@@ -254,21 +254,26 @@ function attachScreenControls(tile) {
       return;
     }
     const touch = event.touches[0];
-    if (Math.hypot(touch.clientX-touchStart.x,touch.clientY-touchStart.y) > 12) {
+    if (Math.hypot(touch.clientX-touchStart.x,touch.clientY-touchStart.y) > 8) {
       touchStart.moved = true;
     }
+    const p = screenPoint(touch, canvas);
+    setCursorPosition(monitorId,p.x,p.y);
+    sendMouseMove(monitorId,p.x,p.y);
   }, {passive:true});
 
   canvas.addEventListener("touchend", (event) => {
     if (!touchStart) return;
     const state = touchStart;
     touchStart = null;
-    if (state.moved || event.changedTouches.length !== 1) return;
+    if (event.changedTouches.length !== 1) return;
     const touch = event.changedTouches[0];
     const p = screenPoint(touch, canvas);
     setCursorPosition(monitorId,p.x,p.y);
-    sendSocket({type:"mouse",action:"move",monitor:monitorId,x:p.x,y:p.y});
-    sendSocket({type:"mouse",action:"click",monitor:monitorId,x:p.x,y:p.y});
+    sendMouseMove(monitorId,p.x,p.y,true);
+    if (!state.moved) {
+      sendSocket({type:"mouse",action:"click",monitor:monitorId,x:p.x,y:p.y});
+    }
   }, {passive:true});
 
   canvas.addEventListener("touchcancel", () => { touchStart = null; }, {passive:true});

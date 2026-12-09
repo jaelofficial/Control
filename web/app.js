@@ -236,75 +236,52 @@ function attachScreenControls(tile) {
     sendSocket({type:"mouse",action:"right_click",monitor:monitorId,x:p.x,y:p.y});
   });
 
-  // Touch taps click; finger movement updates the remote cursor. Keep the
-  // listeners passive so the browser can still handle native page scrolling.
-  let touchStart = null;
-  canvas.addEventListener("touchstart", (event) => {
-    if (event.touches.length !== 1) {
-      touchStart = null;
-      return;
-    }
-    const touch = event.touches[0];
-    touchStart = {x:touch.clientX,y:touch.clientY,moved:false};
-  }, {passive:true});
-
-  canvas.addEventListener("touchmove", (event) => {
-    if (!touchStart || event.touches.length !== 1) {
-      touchStart = null;
-      return;
-    }
-    const touch = event.touches[0];
-    if (Math.hypot(touch.clientX-touchStart.x,touch.clientY-touchStart.y) > 8) {
-      touchStart.moved = true;
-    }
-    const p = screenPoint(touch, canvas);
-    setCursorPosition(monitorId,p.x,p.y);
-    sendMouseMove(monitorId,p.x,p.y);
-  }, {passive:true});
-
-  canvas.addEventListener("touchend", (event) => {
-    if (!touchStart) return;
-    const state = touchStart;
-    touchStart = null;
-    if (event.changedTouches.length !== 1) return;
-    const touch = event.changedTouches[0];
-    const p = screenPoint(touch, canvas);
+  // Use Pointer Events for both touch and mouse. With touch-action:none on
+  // the canvas, the browser keeps delivering pointermove events during a swipe.
+  canvas.addEventListener("pointerdown", (event) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    event.preventDefault();
+    try { canvas.setPointerCapture(event.pointerId); } catch (_) {}
+    const p = screenPoint(event, canvas);
+    pointerStates.set(event.pointerId, {
+      monitor:monitorId,
+      pointerType:event.pointerType,
+      start:p,
+      last:p,
+      clientX:event.clientX,
+      clientY:event.clientY,
+      moved:false,
+      drag:false
+    });
     setCursorPosition(monitorId,p.x,p.y);
     sendMouseMove(monitorId,p.x,p.y,true);
-    if (!state.moved) {
-      sendSocket({type:"mouse",action:"click",monitor:monitorId,x:p.x,y:p.y});
-    }
-  }, {passive:true});
-
-  canvas.addEventListener("touchcancel", () => { touchStart = null; }, {passive:true});
-
-  // Mouse and pen retain full drag/select behavior. Touch is excluded above.
-  canvas.addEventListener("pointerdown", (event) => {
-    if (event.pointerType === "touch") return;
-    if (event.button !== 0) return;
-    event.preventDefault();
-    canvas.setPointerCapture(event.pointerId);
-    const p = screenPoint(event, canvas);
-    pointerStates.set(event.pointerId, {monitor:monitorId,start:p,last:p,clientX:event.clientX,clientY:event.clientY,drag:false});
-    setCursorPosition(monitorId,p.x,p.y);
-    sendSocket({type:"mouse",action:"move",monitor:monitorId,x:p.x,y:p.y});
   });
 
   canvas.addEventListener("pointermove", (event) => {
-    if (event.pointerType === "touch") return;
     const p = screenPoint(event, canvas);
-    setCursorPosition(monitorId,p.x,p.y);
     const state = pointerStates.get(event.pointerId);
     if (!state) {
-      sendMouseMove(monitorId,p.x,p.y);
+      if (event.pointerType !== "touch") {
+        setCursorPosition(monitorId,p.x,p.y);
+        sendMouseMove(monitorId,p.x,p.y);
+      }
       return;
     }
+
+    setCursorPosition(monitorId,p.x,p.y);
     const distance = Math.hypot(event.clientX-state.clientX,event.clientY-state.clientY);
-    if (!state.drag && distance >= 8) {
-      state.drag = true;
-      sendSocket({type:"mouse",action:"down",monitor:monitorId,x:state.start.x,y:state.start.y});
+    if (distance >= 8) state.moved = true;
+
+    if (state.pointerType === "touch") {
+      // A finger swipe is remote cursor movement, not page scrolling.
+      sendMouseMove(monitorId,p.x,p.y);
+    } else {
+      if (!state.drag && distance >= 8) {
+        state.drag = true;
+        sendSocket({type:"mouse",action:"down",monitor:monitorId,x:state.start.x,y:state.start.y});
+      }
+      if (state.drag) sendMouseMove(monitorId,p.x,p.y);
     }
-    if (state.drag) sendMouseMove(monitorId,p.x,p.y);
     state.last = p;
   });
 
@@ -312,7 +289,14 @@ function attachScreenControls(tile) {
     const state = pointerStates.get(event.pointerId);
     if (!state) return;
     const p = screenPoint(event,canvas);
-    if (state.drag) {
+    setCursorPosition(monitorId,p.x,p.y);
+
+    if (state.pointerType === "touch") {
+      sendMouseMove(monitorId,p.x,p.y,true);
+      if (!cancelled && !state.moved) {
+        sendSocket({type:"mouse",action:"click",monitor:monitorId,x:p.x,y:p.y});
+      }
+    } else if (state.drag) {
       sendSocket({type:"mouse",action:"up",monitor:monitorId,x:p.x,y:p.y});
     } else if (!cancelled) {
       sendMouseMove(monitorId,p.x,p.y,true);
@@ -320,11 +304,14 @@ function attachScreenControls(tile) {
     }
     pointerStates.delete(event.pointerId);
   }
+
   canvas.addEventListener("pointerup",(event)=>release(event,false));
   canvas.addEventListener("pointercancel",(event)=>release(event,true));
   canvas.addEventListener("lostpointercapture",(event)=>{
     const state=pointerStates.get(event.pointerId);
-    if(state && state.drag) sendSocket({type:"mouse",action:"up",monitor:monitorId,x:state.last.x,y:state.last.y});
+    if(state && state.pointerType !== "touch" && state.drag) {
+      sendSocket({type:"mouse",action:"up",monitor:monitorId,x:state.last.x,y:state.last.y});
+    }
     pointerStates.delete(event.pointerId);
   });
 }

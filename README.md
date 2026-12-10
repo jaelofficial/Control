@@ -79,11 +79,6 @@ The current release is for local-network access only. The phone and laptop must 
 
 Do not expose the current development server directly to the public internet or configure router port forwarding for port 8765.
 
-## Security
-
-Control is intended for transparent, authorized access to the owner's own computer. It will not hide its process, disable security software, or bypass Microsoft Defender. The application runs in the signed-in Windows user's session because screen capture, keyboard and mouse control require an interactive desktop.
-
-This is an experimental development build, not yet a hardened remote-access product. Screen performance depends on the laptop, display resolution, browser and network. The stream currently targets up to 15 FPS; actual performance may be lower.
 
 ## Building the standalone Windows EXE
 

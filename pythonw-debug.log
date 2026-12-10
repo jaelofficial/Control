@@ -1,0 +1,20 @@
+Exception in callback _ProactorBasePipeTransport._call_connection_lost()
+handle: <Handle _ProactorBasePipeTransport._call_connection_lost()>
+Traceback (most recent call last):
+  File "C:\Users\Jael\AppData\Local\Programs\Python\Python315\Lib\asyncio\events.py", line 94, in _run
+    self._context.run(self._callback, *self._args)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Jael\AppData\Local\Programs\Python\Python315\Lib\asyncio\proactor_events.py", line 167, in _call_connection_lost
+    self._sock.shutdown(socket.SHUT_RDWR)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+ConnectionResetError: [WinError 10054] An existing connection was forcibly closed by the remote host
+
+=== CONTROL AGENT ===
+Access token: VAjBBWPgJMgenyCigFiwxSPVqWSXv14tVSqWbvd1UtI
+Open one of these addresses on your phone for local-network testing:
+  http://192.168.100.4:8765
+  http://192.168.163.1:8765
+  http://192.168.56.1:8765
+Stream target: 15 FPS per display (actual rate depends on capture/network speed).
+Keep this token private. Press Ctrl+C to stop the agent.
+
